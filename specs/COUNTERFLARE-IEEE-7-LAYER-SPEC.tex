@@ -1,0 +1,330 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[top=0.72in,bottom=0.80in,left=0.60in,right=0.60in,columnsep=0.22in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ieeenavy}{HTML}{0F172A}
+\definecolor{ieeerule}{HTML}{334155}
+
+% IEEE Transactions section formatting
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\renewcommand{\thesubsubsection}{\arabic{subsubsection}}
+
+\titleformat{\section}
+  {\normalfont\normalsize\scshape\centering\bfseries}
+  {\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{9pt plus 2pt minus 2pt}{4pt plus 1pt minus 1pt}
+
+\titleformat{\subsection}
+  {\normalfont\normalsize\itshape\bfseries}
+  {\thesubsection.}{0.45em}{}
+\titlespacing*{\subsection}{0pt}{6pt plus 2pt minus 1pt}{2.5pt plus 1pt}
+
+\titleformat{\subsubsection}[runin]
+  {\normalfont\small\itshape}
+  {\thesubsubsection)}{0.35em}{}[ --- ]
+\titlespacing*{\subsubsection}{0pt}{3pt}{0pt}
+
+% IEEE table & figure captions
+\captionsetup[figure]{
+  font={footnotesize},
+  labelfont={bf},
+  name={Fig.},
+  labelsep=period,
+  skip=4pt
+}
+\captionsetup[table]{
+  font={footnotesize,sc},
+  labelfont={bf},
+  name={TABLE},
+  labelsep=newline,
+  justification=centering,
+  skip=3pt
+}
+\renewcommand{\thetable}{\Roman{table}}
+
+% Compact lists
+\setlist[itemize]{leftmargin=1.15em,itemsep=1.2pt,topsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.35em,itemsep=1.2pt,topsep=2pt,parsep=0pt}
+
+% Running headers/footers
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\scriptsize\scshape Counterflare Protocol Specification: Seven-Layer Decentralized Edge, DNS, CDN \& x402 Stack}
+\fancyhead[R]{\scriptsize\scshape CF-STD-2026.12 --- Page \thepage}
+\fancyfoot[C]{}
+
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\renewcommand{\arraystretch}{1.14}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\twocolumn[{%
+  \begin{center}
+    {\Large\bfseries COUNTERFLARE: Seven-Layer Technical Specification for Decentralized Multi-ASN Content Delivery, Authoritative DNS, Origin Cloaking, and \texttt{x402} Admission\par}
+    \vspace{4pt}
+    {\footnotesize\scshape Standard ID: CF-STD-2026.12 \quad|\quad Settlement Ledger: Quai Cyprus-1 (\texttt{quai:9}) \quad|\quad Wire Contract: \texttt{x402Version: 2}\par}
+    \vspace{5pt}
+    \textcolor{ieeerule}{\hrule height 0.8pt}
+    \vspace{7pt}
+  \end{center}
+}]
+
+\section{Seven-Layer OSI Protocol Stack Specification}
+
+\textbf{Data-Plane \& Settlement Ownership Invariant:} In \textbf{Counterflare}, ingress packet scrubbing, Port-53 DNS answers, TLS PSK session resumption, warm \texttt{402} challenge issuance, session-grant quota checks, and \texttt{Souin} HTTP cache reads \textsc{shall} execute synchronously in Edge Point-of-Presence (PoP) RAM without chain RPCs or inter-PoP consensus. Every issued \texttt{402} offer and payment-channel reservation \textsc{shall} name \emph{one} authoritative settlement owner (\texttt{ownerId}, \texttt{storeGeneration}); paid retries settle exclusively against that owner's authoritative state (foreign PoPs forward the settlement RPC or issue a fresh local \texttt{402}), and any replay-state loss or un-replicated failover \textsc{must} rotate (\texttt{storeGeneration}, \texttt{extraNonce1}) to invalidate pre-loss offers. Fig.~\ref{fig:stack} and Table~\ref{tab:osi} specify all seven OSI layers (all latency, RPS/core, and EVM gas bounds are \emph{analytical design targets} pending hardware and Go-Quai EVM measurement).
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig1_7layer_stack.png}
+  \caption{Counterflare seven-layer OSI protocol architecture separating the zero-chain-RPC Edge PoP RAM data plane (left) from asynchronous hidden-origin key custody, libp2p gossip, and Quai Cyprus-1 EVM settlement/slashing (right).}
+  \label{fig:stack}
+\end{figure*}
+
+\begin{table*}[!b]
+  \caption{Counterflare Seven-Layer Protocol Stack, Cryptographic Wire Primitives, and Latency / Throughput Bounds}
+  \label{tab:osi}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} >{\bfseries}p{0.11\textwidth} p{0.17\textwidth} Y p{0.16\textwidth} p{0.15\textwidth} @{}}
+    \toprule
+    \textbf{OSI Layer} & \textbf{Daemons \& Silicon} & \textbf{Normative Wire Primitives \& Cryptographic Formats} & \textbf{State Footprint} & \textbf{Design Target*} \\
+    \midrule
+    L7 Application & Counterflare Gate (\texttt{x402-shield}), \texttt{Souin}, \texttt{Coraza} & HTTP \texttt{402} (\texttt{interstitial.html} 22.9 KB + 3.1 KB WASM; JSON API), \texttt{RFC 9111} gate-before-cache, OWASP WAF, \texttt{BandwidthEscrow.sol} & 128 KiB pooled Scrypt pad/worker; NVMe/RAM cache & $<100~\mu\text{s}$ verify; 8K--10K RPS/core \\
+    L6 Presentation & Keyless Signer, \texttt{NSD}/\texttt{Knot}, \texttt{secp256k1} & TLS 1.3 (1-RTT PSK / Keyless RPC; \texttt{425} on \texttt{0-RTT} payment), 80-B Quai header, \texttt{RFC 8901}/\texttt{9103} (\texttt{XoT}) \texttt{DNSSEC}, Merkle root + \texttt{X-Edge-Receipt} & $\le 640\text{ B}$ Merkle witness ($d\le 20$); 65 B ECDSA sigs & 0 origin RTT (PSK); 1 RTT cold sign \\
+    L5 Session & \texttt{cookie.Manager}, Issuer Limiter & \texttt{x402\_access} (\texttt{HttpOnly; SameSite=Lax}), immutable \texttt{gid}, \texttt{gexp}, \texttt{seq}, 140-B \texttt{pow\_witness}, optional \texttt{/24} or \texttt{/56} binding, per-\texttt{gid} \& per-\texttt{iss} buckets & $\sim$64 B/active \texttt{gid} window + total counter & $<2~\mu\text{s}$ HMAC/cache check; $\le 600\text{ s}$ TTL \\
+    L4 Transport & \texttt{eBPF/XDP} L4, \texttt{x402-tunnel} & XDP TCP SYN cookies, non-80/443/53 UDP drop, outbound-only user-space WireGuard / QUIC / \texttt{MASQUE CONNECT-UDP} 2-hop circuit & Persistent muxed QUIC streams; 0 inbound origin ports & $+5\text{--}15\text{ ms}$ (1-hop); $+15\text{--}35\text{ ms}$ (2-hop) \\
+    L3 Network & \texttt{BIRD}/\texttt{FRR}, \texttt{Krill}, \texttt{Katran} & \texttt{RFC 6811} Multi-Origin AS (MOAS) BGP Anycast (\texttt{/24} IPv4, \texttt{/48} IPv6), Delegated RPKI ROAs (\texttt{RFC 6492}), L7 health-probe BGP withdrawal & 2--4 disjoint Anycast pools across ASNs & $\sim$250 ms Happy Eyeballs; $<10\text{ s}$ L7 pull \\
+    L2 Data Link & Native NIC Driver XDP, IXP Ports & \texttt{XDP\_DROP}/\texttt{XDP\_TX} pre-\texttt{sk\_buff} ring hook, \texttt{BPF\_MAP\_TYPE\_LRU\_HASH} ban table, 802.1Q IXP peering VLANs \& PNI trunks & Fixed LRU BPF kernel map (1M--4M prefixes) & 14.88 Mpps/10G; $>100\text{ Mpps}$/dual-100G \\
+    L1 Physical & EPYC Zen 4/5, ConnectX-6/7 & Bare-metal multi-core x86\_64, AMD \texttt{SEV-SNP} / Intel \texttt{TDX} hardware-encrypted RAM enclaves, dual 10G/25G/100G/400G optical NICs & Hardware memory encryption + remote attestation & 60 Gbps--40 Tbps aggregate uplink \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\subsection{Layer 1 --- Physical \& Hardware Enclave Layer}
+\begin{enumerate}
+  \item \textbf{Compute \& NIC Baseline:} Counterflare Edge PoPs \textsc{shall} execute on bare-metal x86\_64 servers (AMD EPYC Zen 4/5, 16--128 physical cores, 64--512 GB ECC DRAM, NVMe RAID for \texttt{Souin} storage) with multi-queue 10G/25G/100G/400G NICs supporting native driver-mode \texttt{XDP} and Receive-Side Scaling (RSS).
+  \item \textbf{Confidential Enclave Profile (Mode B):} PoPs advertising confidential L7 termination \textsc{must} isolate TLS termination and Counterflare proxy workers inside an AMD \texttt{SEV-SNP} or Intel \texttt{TDX} hardware-encrypted memory enclave. Remote hardware attestation binding the reproducible enclave measurement hash and 6-hour ephemeral ACME TLS public key \textsc{shall} be verified by \texttt{x402-origin} prior to tunnel activation. \emph{Side-Channel Boundary:} Enclave RAM encryption prevents host-OS memory scraping but does not conceal physical NIC packet timing or flow-volume correlation.
+\end{enumerate}
+
+\subsection{Layer 2 --- Data Link, IXP Framing \& XDP Driver Hook}
+\begin{enumerate}
+  \item \textbf{Pre-Stack XDP Scrubbing:} Ingress filtering \textsc{shall} execute in the NIC driver RX ring prior to Linux kernel \texttt{sk\_buff} allocation, dropping disallowed frames via \texttt{XDP\_DROP} at line rate.
+  \item \textbf{Kernel/User LRU Ban Map:} User-space L7 workers populate a pinned \texttt{BPF\_MAP\_TYPE\_LRU\_HASH} keyed by source \texttt{/32} IPv4 or \texttt{/64} IPv6 prefix upon sustained invalid-proof floods, delegating subsequent drops to L2 NIC queues.
+  \item \textbf{IXP VLANs \& Direct PNIs:} At $\ge 100\text{K}$ RPS scale, PoPs peer over Layer-2 802.1Q VLANs at public Internet Exchange Points (DE-CIX, AMS-IX, LINX, Equinix) and bilateral ISP Private Network Interconnects (PNIs), offloading 60--80\% of egress bytes from paid IP transit.
+\end{enumerate}
+
+\subsection{Layer 3 --- Network, MOAS BGP Anycast \& RPKI Layer}
+\begin{enumerate}
+  \item \textbf{Multi-Origin AS (MOAS) RPKI Authorization:} Prefix holders authorize $M \ge 3$ independent staked operator Autonomous System Numbers (ASNs) to announce shared \texttt{/24} IPv4 and \texttt{/48} IPv6 Anycast prefixes under \texttt{RFC 6811}. Each authorized ASN receives a Delegated RPKI Route Origin Authorization (ROA) via NLnet Labs \texttt{Krill} (\texttt{RFC 6492}), IRR \texttt{route:}/\texttt{route6:} objects, and a signed carrier LOA.
+  \item \textbf{Disjoint Pool Redundancy:} Domains publish 2--3 disjoint Anycast prefix pools so route flaps or link saturation on Pool A shift new client connections to Pool B via \texttt{RFC 8305} Happy Eyeballs ($\sim 250\text{ ms}$ on TCP/QUIC handshake failure).
+  \item \textbf{L7-Coupled BGP Withdrawal:} Each PoP runs \texttt{BIRD}/\texttt{FRR} governed by a 1-s local synthetic HTTPS watchdog probing Counterflare's L7 listener end-to-end. Because \texttt{RFC 8305} cannot recover an established TCP socket serving HTTP \texttt{5xx} or stalled bodies, the watchdog \textsc{must} withdraw BGP announcements and tear down active sockets within $<10\text{ s}$ on L7 failure or $>90\%$ link saturation.
+\end{enumerate}
+
+\subsection{Layer 4 --- Transport, Scrubbing \& Blinded Origin Tunnels}
+\begin{enumerate}
+  \item \textbf{Transport Scrubbing \& ECMP:} XDP drops all non-80/443/53 UDP amplification vectors, enforces stateless XDP TCP SYN cookies under SYN floods, and distributes TCP/443, UDP/443 (QUIC), TCP/80, and Port-53 flows across cores via \texttt{Katran} consistent-hash ECMP.
+  \item \textbf{Zero-Inbound-Port Hidden Origins:} Origins \textsc{must} close all public inbound firewall ports (\texttt{80}, \texttt{443}, \texttt{22} from \texttt{0.0.0.0/0}) and rotate any historically DNS-indexed IPv4 once at migration. \texttt{x402-origin} initiates \emph{outbound-only} user-space WireGuard or QUIC/\texttt{MASQUE} (\texttt{CONNECT-UDP}) tunnels.
+  \item \textbf{Six Origin-Hiding Topologies:} Publishers configure per-zone latency vs.\ collusion bounds (Fig.~\ref{fig:topology}):
+    \begin{itemize}
+      \item \emph{Topology A (Publisher Relay VPS, +5--15 ms):} 1-hop via publisher-owned VPS; zero external relay trust.
+      \item \emph{Topology B (2-Hop Staked Circuit, +15--35 ms):} $\text{Origin} \to \text{Pinned Guard}_1 \to \text{Rendezvous}_2 \leftarrow \text{Edge PoP}$ across distinct ASNs. $\text{Guard}_1$ sees origin IP without domain; $\text{Hop}_2$ and PoP see domain without origin IP. \texttt{x402-origin} \textsc{must} pin $\text{Guard}_1$ for multi-month windows to prevent rapid-rotation Sybil pair sampling.
+      \item \emph{Topology C (BYO Commercial VPN Guard + Staked Hop 2, +15--30 ms):} Outbound user-space WireGuard leg through an external privacy-audited VPN exit into staked $\text{Hop}_2$, defeating intra-protocol Sybil collusion across separate economic worlds.
+      \item \emph{Topology D (Cloud VPC Stateless Bridge, +5--15 ms):} Shared cloud ingress IP (Cloud Run/ALB/Fly) verifying PoP signatures into a private cloud VPC.
+      \item \emph{Topology E (1-Hop Attested TEE Relay, +5--15 ms):} Socket mapping sealed inside \texttt{SEV-SNP}/\texttt{TDX} RAM (subject to host-NIC timing correlation).
+      \item \emph{Topology F (Originless Signed Static Push, 0 ms):} Ephemeral CI signs and pushes static Merkle manifests to PoP caches; no live 24/7 origin IP exists.
+    \end{itemize}
+  \item \textbf{Egress Self-Doxxing Prevention:} \texttt{x402-origin} \textsc{must} tunnel all libp2p gossip (\texttt{PurgeEvent}, zone/config bundles) and Quai RPC transactions through the outbound relay—never via its raw NIC—and route SMTP and user-triggered HTTP fetches (webhooks/SSRF) via isolated egress proxies.
+\end{enumerate}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig2_topology_tunnel.png}
+  \caption{Counterflare Multi-ASN Anycast ingress and 2-hop blinded origin tunnel topology. Untrusted Edge PoPs serve cached content and verify \texttt{x402} proofs without learning the origin IP; Guard Hop 1 forwards encrypted frames without learning the domain.}
+  \label{fig:topology}
+\end{figure*}
+
+\subsection{Layer 5 --- Session, Immutable Grants \& Admission Quotas}
+\begin{enumerate}
+  \item \textbf{Immutable Grant ID (\texttt{gid}) \& Bounded Renewal:} Upon settling a browser \texttt{work} proof \texttt{fp}, Counterflare mints one immutable admission-grant ID $\texttt{gid} = \text{HMAC/Hash}(\texttt{iss} \Vert \texttt{aud} \Vert \texttt{fp})$ with hard ceiling $\texttt{gexp} \le t_0 + T_{\text{grant},\max}$ and sequence $\texttt{seq}=0$, setting \texttt{x402\_access=<b64url(claims)>.<sig>; Path=/; HttpOnly; Secure; SameSite=Lax}:
+  \begin{equation}
+    \mathcal{C} = \{\texttt{aud},\,\texttt{iss},\,\texttt{iat},\,\texttt{exp},\,\texttt{gexp},\,\texttt{gid},\,\texttt{seq},\,\texttt{ua},\,\texttt{ip},\,\texttt{pow\_witness}\}
+  \end{equation}
+  where \texttt{ua} is $\text{hex}(\text{SHA-256}(\text{User-Agent})[0..5])$ and \texttt{ip} locks client \texttt{/24} IPv4 or \texttt{/56} IPv6 prefixes when the publisher policy enables prefix binding. Requests in the final $20\%$ of TTL ($\texttt{exp} - t \le (\texttt{exp}-\texttt{iat})/5$) renew \texttt{exp} up to $\min(t+\text{TTL}, \texttt{gexp})$ by incrementing \texttt{seq} while \emph{preserving the exact \texttt{gid}} and its accumulated quota.
+  \item \textbf{Proof-Carrying Roaming Witness (\texttt{pow\_witness}):} Roaming cookies embed \texttt{pow\_witness} ($\sim 140\text{ B}$: 80-B solved header $H_{80}$, 65-B template signature, and \texttt{amount}) signed by operator \texttt{secp256k1} key \texttt{iss}. Any receiving PoP checks $\texttt{iss} \in \texttt{ShieldConfig.authorizedIssuers} \setminus \texttt{revokedIssuers}$ and verifies $\text{Score}(\text{Digest}(H_{80})) \le T(\text{minPolicyAmount})$ once per first-seen \texttt{gid} ($\sim 60~\mu\text{s}$ Scrypt target, cached locally thereafter).
+  \item \textbf{Per-\texttt{gid} \& Per-\texttt{iss} Rate Buckets:} PoPs enforce per-\texttt{gid} rate and cumulative quotas plus an aggregate per-\texttt{iss} budget. Return \texttt{429} for an exhausted grant, including in adaptive pass-through. Renewal retains the original grant class and its quotas.
+\end{enumerate}
+
+\subsection{Layer 6 --- Presentation, TLS Modes, DNSSEC \& Serialization}
+\begin{enumerate}
+  \item \textbf{TLS 1.3 Termination \& \texttt{0-RTT} Replay Prohibition:}
+    \begin{itemize}
+      \item \emph{Mode A (Keyless TLS 1.3, Default):} Long-term TLS private keys never leave \texttt{x402-origin}; terminating PoPs invoke \texttt{CertificateVerify} signing RPCs over QUIC (1 origin-tunnel RTT cold; 0 origin-tunnel RTTs on 1-RTT client PSK ticket resumption). Terminating PoP sees HTTP plaintext; Relays see ciphertext only. Any request carrying \texttt{PAYMENT-SIGNATURE} or mutating state \textsc{must} reject TLS 1.3 \texttt{0-RTT} early data with \texttt{HTTP 425 Too Early} (\texttt{RFC 8470}).
+      \item \emph{Mode B (\texttt{SEV-SNP}/\texttt{TDX} TEE + 6h ACME):} Ephemeral TLS keys and HTTP plaintext stay sealed inside hardware-attested enclave RAM.
+      \item \emph{Mode C (L4 TLS Passthrough):} End-to-end TLS and L7 \texttt{x402} verification terminate at \texttt{x402-origin}; Edge PoPs provide L2--L4 XDP scrubbing only.
+    \end{itemize}
+  \item \textbf{Offline-Signed Multi-Operator \texttt{DNSSEC} (\texttt{RFC 8901}/\texttt{9103}):} Domains use no-NS-switch \texttt{CNAME}/\texttt{A} mode or delegate authoritative \texttt{NS} via in-bailiwick glue (\texttt{ns1..ns4.customer.com}) across disjoint operator ASNs. \texttt{x402-origin} holds the \texttt{DNSSEC} Zone-Signing Key (\texttt{ZSK}) offline, pre-signs regional \texttt{RRset} variants (\texttt{pool\_na}, \texttt{pool\_eu}, \texttt{pool\_apac}, \texttt{global\_fallback}) with 7-day \texttt{RRSIG} validity (rotated every 24 h), and transfers zones via \texttt{RFC 9103} (\texttt{XoT}) to standard \texttt{NSD}, \texttt{Knot DNS}, or \texttt{CoreDNS} Port-53 daemons.
+  \item \textbf{Canonical 80-Byte Quai Header Construction:} Given \texttt{WorkTemplate} $W$ and \texttt{Solution} $S = (\texttt{extraNonce2}_{4\text{B}}, \texttt{time}_{4\text{B}}, \texttt{nonce}_{4\text{B}})$ in \texttt{0x}-prefixed lowercase hex with $\texttt{S.time} \equiv \texttt{W.time}$:
+  \begin{align}
+    \text{cb} &= \texttt{cb1} \;\Vert\; \texttt{extraNonce1}_{4\text{B}} \;\Vert\; \texttt{extraNonce2}_{4\text{B}} \;\Vert\; \texttt{cb2} \\
+    M_0 &= \text{SHA-256d}(\text{cb}), \quad M_{k} = \text{SHA-256d}(M_{k-1} \;\Vert\; B_k) \\
+    H_{80} &= \text{LE}_{32}(\texttt{ver}) \;\Vert\; \text{Swap32}(\texttt{prevHash}_{32\text{B}}) \;\Vert\; M_d \nonumber\\
+           &\quad \Vert\; \text{LE}_{32}(\texttt{time}) \;\Vert\; \text{LE}_{32}(\texttt{bits}) \;\Vert\; \text{LE}_{32}(\texttt{nonce})
+  \end{align}
+  subject to $|\text{cb1}|+|\text{cb2}| \le 512\text{ KiB}$ and $d \le 64$, where $\text{Swap32}$ reverses each 4-byte word of \texttt{prevHash}.
+  \item \textbf{Target, Scrypt Digest \& Replay Fingerprint:} For integer $\texttt{amount} \in [1, 2^{256}]$, the 256-bit acceptance target is:
+  \begin{equation}
+    T(\texttt{amount}) = \left\lfloor \frac{2^{256}}{\texttt{amount}} \right\rfloor - 1
+    \label{eq:target}
+  \end{equation}
+  Profile \texttt{quai/scrypt-v1} computes $D_{32} = \text{Scrypt}(H_{80}, H_{80}, N=1024, r=1, p=1, \text{dkLen}=32)$ over a pooled 128 KiB ROMix (\texttt{Salsa20/8}) scratchpad ($0$ heap allocs/op); \texttt{quai/sha256d-v1} computes $D_{32} = \text{SHA-256d}(H_{80})$. Reading $D_{32}$ as an unsigned 256-bit little-endian integer $\text{Score}(D_{32}) = \sum_{i=0}^{31} D_{32}[i]\cdot 256^{i}$, a proof settles iff $\text{Score}(D_{32}) \le T(\texttt{amount})$, yielding canonical fingerprint:
+  \begin{equation}
+    \text{fp} = \texttt{0x} \;\Vert\; \text{hex}\!\left(\text{SHA-256}(\texttt{profile} \Vert \texttt{0x00} \Vert \texttt{network} \Vert \texttt{0x00} \Vert H_{80})\right)
+  \end{equation}
+  \item \textbf{Certified Merkle Assets \& Canonical \texttt{X-Edge-Receipt}:} Each deploy (\texttt{cacheGen}) commits an origin-signed \texttt{secp256k1} \texttt{ManifestRootAttestation} $(\texttt{domainHash}, \texttt{policyVer}, \texttt{cacheGen}, \texttt{merkleRoot}, t_{\text{act}}, L_{\max}, t_{\text{prevValidUntil}})$ over a binary tree of depth $d \le 20$ (witness $32d \le 640\text{ B}$). Leaves map canonical lookup key $K = \text{Keccak-256}(\texttt{method} \Vert \texttt{rawPath} \Vert \texttt{canonQuery} \Vert \texttt{contentEnc} \Vert \texttt{rangeSpec})$ (excluding \texttt{206} unless chunk-tree verified) to $V = \text{Keccak-256}(\texttt{status} \Vert \texttt{secHeadersHash} \Vert \texttt{reprSha256})$, where \texttt{secHeadersHash} covers ordered security/framing headers (\texttt{content-type}, \texttt{content-encoding}, \texttt{cache-control}, \texttt{csp}, \texttt{hsts}, \texttt{x-content-type-options}, \texttt{x-frame-options}, \texttt{location}). PoPs attach \texttt{X-Edge-Receipt}, signing:
+  \begin{equation}
+    \begin{aligned}
+      \mathcal{R} = (& \texttt{domainHash},\,K,\,\texttt{status},\,\texttt{secHeadersHash},\,\texttt{reprSha256}, \\
+                     & \texttt{policyVer},\,\texttt{cacheGen},\,\texttt{recentBlockHash},\,\texttt{ts})
+    \end{aligned}
+  \end{equation}
+  echoing Watchtower's \texttt{recentBlockHash} challenge to prove applicable generation and prevent timestamp backdating.
+\end{enumerate}
+
+\subsection{Layer 7 --- Application: \texttt{x402} Gate, Cache, WAF \& Registry}
+\begin{enumerate}
+  \item \textbf{Content-Negotiated First-Party \texttt{402} Gate:} Unpaid requests to protected routes return \texttt{HTTP 402} with \texttt{Cache-Control: private, no-store}, \texttt{Vary: Accept, Cookie, Payment-Signature}, and base64-JSON \texttt{PAYMENT-REQUIRED} (\texttt{x402Version: 2}). Browser navigations (\texttt{GET}, \texttt{Accept: text/html}) receive self-contained first-party \texttt{interstitial.html} (22.9 KB raw / 8.3 KB gzipped, embedding 3.1 KB \texttt{solver.wasm}); APIs/agents receive canonical JSON and retry with \texttt{PAYMENT-SIGNATURE} via \texttt{x402Fetch()}.
+  \item \textbf{Fixed Browser Offer:} Protected routes default to \texttt{always}. Fix \texttt{amount} per route policy revision against a mobile p95 solve target of at most 1.5 s. Opt-in \texttt{adaptive} activates the same challenge under load and reopens pass-through after sustained recovery. Count all arrivals before admission and track verifier and origin load independently of settlements. Stored offers govern retries until expiry, within the allowed epochs.
+  \item \textbf{Admission Lanes and Capacity:} Allocate request, concurrency, and egress budgets across lanes and PoPs within the origin ceiling. Cap ingress and verification before hashing. Return \texttt{429} for client quotas and \texttt{503} for overload, including paid traffic.
+    \begin{itemize}
+      \item \textbf{Reserved.} Give app-authenticated sessions per-grant quotas. Optionally pin a smaller cohort of established grants at surge onset. Work and renewals cannot promote grants. \href{https://www.rfc-editor.org/rfc/rfc9576.html#section-3.5.1}{Privacy Pass} can supply issuer-defined attestation.
+      \item \textbf{Anonymous work.} Allocate a public share. Bound the edge queue, ticket lifetime, and polling. Release eligible tickets in arrival order as capacity becomes available, then issue the fixed challenge. Recheck capacity on retry.
+      \item \textbf{Paid API.} Use remaining capacity and reserve it before settlement. Price funded requests at modeled marginal cost plus margin. Apply any surge price only to new monetary API offers. Hardware work has variable yield.
+    \end{itemize}
+  \item \textbf{Gate-Before-Cache \& Post-Gate WAF Ordering (\texttt{RFC 9111}):}
+    \begin{itemize}
+      \item Only \texttt{policy: bypass} routes with explicit \texttt{Cache-Control: public}/\texttt{s-maxage} (or verified ACME/webhook exemptions) serve ahead of \texttt{x402}.
+      \item When route policy requires admission, the PoP \textsc{must} verify \texttt{x402\_access} or settle \texttt{PAYMENT-SIGNATURE} \emph{before} serving fresh, stale, or \texttt{206 Range} cache hits.
+      \item \texttt{Coraza} OWASP WAF executes \emph{after} session/\texttt{402} admission to protect inspection CPU from unpaid L7 floods.
+      \item Status \texttt{402}, \texttt{PAYMENT-*}, \texttt{Set-Cookie}, and \texttt{private}/\texttt{no-store} responses are excluded from shared PoP caches.
+    \end{itemize}
+  \item \textbf{DNS-Anchored On-Chain Authority:} \texttt{ZoneAndShieldRegistry.sol} on Quai Cyprus-1 binds domain zones to cold \texttt{ownerAddress}, hot \texttt{originVerifyAddress}, \texttt{shieldConfigHash}, and \texttt{cacheGeneration}. PoPs honor an on-chain zone record \emph{only} when live DNS publishes \texttt{\_x402-owner.<domain> TXT "quai:9:<ownerAddress>"}, preventing on-chain domain squatting.
+\end{enumerate}
+
+\section{Deterministic End-to-End Protocol Flows}
+\label{sec:flows}
+
+Fig.~\ref{fig:flows} specifies Counterflare's data-plane admission, zero-hop cache fast path, and Watchtower fraud-slashing flows.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig3_protocol_flows.png}
+  \caption{Counterflare protocol sequences: (Phase 1) cold browser/agent \texttt{x402} Scrypt admission and atomic replay consumption; (Phase 2) zero-hop gate-before-cache \texttt{Souin} fast path; (Phase 3) Watchtower synthetic probing and precompile-bounded Cyprus-1 EVM slashing.}
+  \label{fig:flows}
+\end{figure*}
+
+\subsection{Flow 1: Cold Browser First-Party \texttt{402} WASM Admission}
+\begin{enumerate}
+  \item Browser sends \texttt{GET /docs} (\texttt{Accept: text/html}) to Anycast VIP; BGP steers to nearest PoP.
+  \item XDP admits TCP/443; TLS 1.3 terminates (1-RTT client PSK ticket with 0 origin-tunnel RTTs, or 1-RTT cold Keyless \texttt{CertificateVerify} RPC to \texttt{x402-origin}; TLS \texttt{0-RTT} early data on paid retries is rejected with \texttt{HTTP 425}).
+  \item Finding no valid \texttt{x402\_access} grant on a challenged route, the PoP admits the request to the anonymous work lane. Under surge, the client waits for an eligible edge ticket first. The PoP reads its cached \texttt{JobSnapshot}, records an \texttt{IssuedOffer} with the fixed browser \texttt{amount}, and serves \texttt{HTTP 402} with the WASM interstitial and \texttt{PAYMENT-REQUIRED}.
+  \item Browser spawns $\min(4, \texttt{hardwareConcurrency})$ Web Workers running \texttt{solver.wasm} (\texttt{quai/scrypt-v1}, 128 KiB RAM/worker). Workers randomize $(\texttt{extraNonce2}, \texttt{startNonce}) \in \{0,1\}^{64}$ (collision bound $\approx N^2 / 2^{65}$), pause on \texttt{visibilitychange}, and cap execution at $\min(\texttt{userMaxMs}, \texttt{refreshAfter}, \texttt{expiresAt})$ or $12 \times \texttt{amount}$ hashes ($<0.0007\%$ miss rate).
+  \item Upon solving $\text{Score}(D_{32}) \le T(\texttt{amount})$ ($\sim 100\text{--}400\text{ ms}$ target), browser retries \texttt{fetch(location.href, \{headers: \{"PAYMENT-SIGNATURE": b64\}\})} and terminates workers ($0\%$ idle CPU).
+  \item Authoritative owner \texttt{ownerId} enforces $|\text{sig}| \le 32\text{ KB}$, matches \texttt{IssuedOffer} under current \texttt{storeGen} and $\{e(t), e(t)-1\}$, verifies \texttt{Scrypt1024Pooled} ($<100~\mu\text{s}$ target), reserves available admission capacity, and atomically consumes \texttt{fp} in its authoritative store (TTL $\texttt{expiresAt}+30\text{ s}$). If replay state restarts or fails over asynchronously without durable replication, \texttt{ownerId} increments \texttt{storeGen} and rotates \texttt{extraNonce1}, invalidating all pre-loss offers.
+  \item Qualifying shares ($\text{Score} \le T_{\text{source}}$) queue asynchronously to Quai StratumX (\texttt{:3334}) for \texttt{publisherPayTo}; synchronously, PoP attaches \texttt{PAYMENT-RESPONSE} + \texttt{Set-Cookie: x402\_access} (\texttt{gid}, \texttt{pow\_witness}) and serves the body from \texttt{Souin} or the 2-hop origin tunnel.
+\end{enumerate}
+
+\subsection{Flow 2: API Payments and Streaming Usage}
+\label{sec:api-payments}
+\begin{enumerate}
+  \item \textbf{Synchronous \texttt{work}:} Keyless API clients parse JSON \texttt{402}, solve the route's offered profile, and retry with \texttt{PAYMENT-SIGNATURE}. Work prices an expected number of hashes. Routes requiring a defined monetary charge use a funded payment option.
+  \item \textbf{L1 \texttt{exact} (\texttt{QUAI} / \texttt{Qi}):} Because Quai L1 block inclusion requires $\sim 120\text{--}150\text{ s}$ for double-spend finality, raw L1 \texttt{exact} payments fund asynchronous batch jobs or one-time multi-hour prepaid session tokens.
+  \item \textbf{Batched API micropayments (proposed native \texttt{QUAI} binding).} A caller funds a payment channel once on Cyprus-1 ($K$ confirmations, with contract withdrawal lock $\texttt{unlockAt} > \texttt{expiry} + \Delta_{\text{settle}}$). For each paid request (rejected with \texttt{HTTP 425} if sent in TLS \texttt{0-RTT} early data), it signs a \texttt{secp256k1} voucher with a cumulative spending ceiling. Vouchers for 0.001 and then 0.002 \texttt{QUAI} authorize 0.002 \texttt{QUAI} in total. One single authoritative channel owner (\texttt{authorizedPopId}) verifies the voucher, atomically reserves the request's charge against the confirmed channel balance, and later claims the aggregate charge less any amount already claimed, keeping reservations and charges consistent across PoPs, retries, and concurrent requests. The upstream \href{https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement.md#use-cases}{\texttt{batch-settlement} scheme} calls this payment-channel streaming. Its \href{https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement_evm.md#channel-creation-and-deposits}{EVM binding} funds channels with ERC-20 tokens. Native \texttt{QUAI} funding requires a Quai-specific binding.
+  \item \textbf{Metering a single long response (Counterflare proposal).} The initial paid request authorizes a budget, such as 500 output tokens or 30 seconds. The server meters usage and pauses at the limit. The client can raise the ceiling with a new signed voucher bound to the channel and stream. For server-sent events, the server can request a top-up in the open response and the client submits the voucher in a separate authenticated HTTP request. On timeout or disconnect, the server releases unused authorization and settles only metered usage. The control messages, metering rules, and resume behavior require a transport profile. See also the upstream \href{https://github.com/x402-foundation/x402/issues/2273}{\texttt{metered-session} extension proposal}.
+\end{enumerate}
+
+\subsection{Flow 3: Merkle Cache Deployment, Purge Gossip \& Bounded Leases}
+\begin{enumerate}
+  \item Each deploy increments \texttt{cacheGeneration}, commits a signed Merkle asset root, and emits a GossipSub \texttt{PurgeEvent} via the outbound relay tunnel ($<500\text{ ms}$ target).
+  \item Every cached object enforces a hard \texttt{maxStaleLease} ($5\text{--}15\text{ min}$, independent of HTTP \texttt{max-age}). Partitioned PoPs missing a \texttt{PurgeEvent} \textsc{must} revalidate \texttt{cacheGeneration} at lease expiry or fail closed (\texttt{503} / BGP pull).
+\end{enumerate}
+
+\subsection{Flow 4: Hostile Operator Eviction \& Precompile-Feasible Slashing}
+\begin{enumerate}
+  \item \textbf{Origin Cutoff ($<5\text{ s}$):} \texttt{x402-origin} revokes the hostile operator's Keyless TLS signing ACL, closes its relay circuit, and gossips a signed \texttt{revokedIssuers} delta.
+  \item \textbf{DNS \& RPKI Eviction ($1\text{--}60+\text{ min}$):} GeoDNS removes the pool (60-s TTL + \texttt{RFC 8767} drain), followed by \texttt{Krill} RPKI ROA and IRR revocation ($30\text{--}60\text{ min}$ on Tier-1s).
+  \item \textbf{Precompile-Aligned EVM Slashing ($<150\text{k--}200\text{k gas}$ Target):} Aligned to Go-Quai EVM precompiles (\texttt{ecrecover} \texttt{0x01}, \texttt{sha256} \texttt{0x02}; no \texttt{Ed25519}/\texttt{Scrypt} precompiles; gas budget to be measured on Quai), \texttt{OperatorRegistry.sol} slashes deterministically on three \texttt{secp256k1} fraud proofs: (a) \texttt{slashOfferViolation} (signed \texttt{402} offer violating \texttt{ShieldConfig} Merkle leaf), (b) \texttt{slashCacheReceiptViolation} (\texttt{X-Edge-Receipt} contradicting the signed \texttt{ManifestRootAttestation} for $(K, \texttt{cacheGen})$ with depth $d\le 20$ witness $\le 640\text{ B}$, or serving $\texttt{cacheGen} < G_{\text{new}}$ at block timestamp $> t_{\text{prevValidUntil}}$), and (c) \texttt{slashDuplicateGrant} (two signed cookies sharing one \texttt{powFingerprintHash} with $\texttt{gid}_1 \neq \texttt{gid}_2$, $\texttt{aud}_1 \neq \texttt{aud}_2$, or $\texttt{exp} > t_0 + T_{\text{grant},\max}$, excluding lawful \texttt{seq} renewals).
+\end{enumerate}
+
+\section{Cryptoeconomic Model \& Scaling Specification}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig4_economics_flow.png}
+  \caption{Counterflare admission and funding. Browser work may earn native rewards. Paid API access uses route-specific pricing, and \texttt{BandwidthEscrow.sol} settles CDN/DNS service on Quai Cyprus-1 EVM.}
+  \label{fig:econ}
+\end{figure*}
+
+\subsection{Universal Admission (\texttt{policy: always}), PoW Trials \& Fast-Lane Economics}
+Hash trials follow a geometric distribution with per-hash success probability $p = 1/\texttt{amount}$:
+\begin{equation}
+  \mathbb{E}[H] = \texttt{amount}, \quad H_{0.95} \approx 3.00\,\texttt{amount}, \quad H_{0.99} \approx 4.61\,\texttt{amount}
+\end{equation}
+Browser \texttt{work} charges computation for admission and gives no identity signal. Treat successful solvers as potentially automated. The Scrypt kernel uses \href{https://litecoin.com/learningcenter#proof-of-work}{Litecoin's work parameters}. A \href{https://support.bitmain.com/hc/en-us/articles/33850555425305-L9-Specifications}{16 GH/s ASIC} hashes roughly $5\times10^5$--$2\times10^6$ times faster than the illustrative 8--30 kH/s browser range. Measure actual device completion and enforce the same origin budgets across solver types.
+
+\textbf{Reward accounting.} Unsolved challenges yield zero rewards. For the first qualifying uniform hash on a live job, upstream eligibility is about $\min(1,\texttt{amount}_{\text{HTTP}}/\texttt{amount}_{\text{source}})$. Track HTTP settlements, eligible shares, upstream acceptance, and credited payout separately. The configured \texttt{payTo} receives credited payouts. Treat them as rebates and fund capacity even at zero yield.
+
+\subsection{\texttt{QUAI} EVM Bandwidth Escrow, Usage Attestation \& Stake Bounds}
+Because native \texttt{Qi} lives on Quai's UTXO ledger rather than EVM \texttt{msg.value}, v1 protocol staking and bandwidth settlement execute in \texttt{QUAI} wei on Cyprus-1 EVM under hard cap $M_{\max}$ ($\sum_i U_i \le M_{\max}$), with rates (\texttt{quaiPerTunnelGB}, \texttt{quaiPerCacheGB}, \texttt{quaiPerMillionReqs}, \texttt{quaiDnsRetainer}) committed in \texttt{ShieldConfig.billingTerms} (Fig.~\ref{fig:econ}). Here the publisher authorizes payments to edge operators. In the API channel in Section~\ref{sec:flows}-\ref{sec:api-payments}, the API caller authorizes payments to the publisher.
+\begin{enumerate}
+  \item \textbf{Billable Attestation \& Cumulative Vouchers:} Dropped XDP frames, unpaid \texttt{402} walls, invalid proofs, and Watchtower probes are non-billable. Because \texttt{x402-origin} only directly meters uncached tunnel traffic, edge-cache hits (\texttt{Souin}) are attested via PoP summaries cross-checked against client-echoed \texttt{X-Edge-Receipt} samples and capped at the Anycast pool's median cache-bytes-per-grant ratio, while Port-53 DNS is compensated via a capped epoch retainer weighted by Watchtower Anycast uptime/latency share (preventing UDP self-query farming). \texttt{x402-origin} signs cumulative vouchers:
+  \begin{equation}
+    \mathcal{V}_{i,e} = \text{Sign}_{\text{origin}}\!\left(\texttt{escrowId},\,\texttt{opAddr}_i,\,e,\,U_{i}^{\text{cum}},\,M_{\max},\,\texttt{nonce}\right)
+  \end{equation}
+  paying $\Delta U_i = \min(M_{\max} - U_{\text{total}}^{\text{claimed}}, U_{i}^{\text{cum}} - U_{i}^{\text{claimed}})$ after a challenge window.
+  \item \textbf{Non-Inflationary Split \& Incentive Compatibility:} Escrow settlements distribute \textbf{90--93\%} to serving Edge PoPs, \textbf{3--5\%} to Watchtowers and fraud-proof bounties, and \textbf{2--5\%} to protocol fee—with \textbf{zero} inflationary uptime emissions. Operator stake $S_i$ \textsc{must} satisfy:
+  \begin{equation}
+    S_i \ge \gamma \cdot R_{i,\text{unfinalized}} \;\; (\gamma \ge 4), \quad \text{Slash} = \alpha S_i \;\; (\alpha \in [0.25, 1.0])
+  \end{equation}
+  paying $20\text{--}30\%$ of $\alpha S_i$ to the reporting Watchtower, ensuring fee diversion or cache tampering is strictly negative-EV.
+\end{enumerate}
+
+\subsection{Analytical Throughput \& Unit-Cost Model ($1\text{K}$ to $10\text{M}$ RPS)}
+The 3.1 KB solver, 22.9 KB interstitial, and single-node flow are measured locally. Throughput, latency, gas, and carrier costs remain estimates. Table~\ref{tab:scaling} assumes $25\text{ KB}$ mean compressed responses, $2.5\times$ peak bandwidth, and an $80/15/5\%$ cache/tunnel/fresh-verify mix. Targets per EPYC Zen 4/5 core are 15,000 verifies/s and 8,000--10,000 blended HTTPS RPS. The model assumes PoP-local coinbase substitution at 1,000 domains, \texttt{Katran} plus Rust L7 at 250K RPS, and dedicated/VPC relays (A/D) at 1M RPS.
+
+\begin{table*}[!t]
+  \caption{Counterflare Analytical Hardware Footprint, Network-Wide Aggregate Egress Capacity, and Estimated Unit Costs ($1\text{K}$--$10\text{M}$ RPS)}
+  \label{tab:scaling}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} >{\bfseries}p{0.10\textwidth} p{0.18\textwidth} Y p{0.11\textwidth} p{0.08\textwidth} p{0.18\textwidth} @{}}
+    \toprule
+    \textbf{Agg.\ RPS} & \textbf{Agg.\ Volume (Avg/Peak)} & \textbf{Global PoP Footprint \& Network-Wide Aggregate Egress Capacity} & \textbf{Est.\ / mo} & \textbf{Est.\ / $10^6$} & \textbf{Dominant Cost Driver} \\
+    \midrule
+    1,000 RPS & 2.6B req $\cdot$ 65 TB/mo (0.2 / 0.5 Gbps) & 3 regions (8c BGP bare-metal @ 1G/PoP = 3G agg.\ egress + 2 leased \texttt{/24}s); $<2$ active cores & \$900--\$1,100 & \$0.35--\$0.42 & Base 3-PoP footprint + IPv4 \texttt{/24} leases \\
+    10,000 RPS & 26B req $\cdot$ 650 TB/mo (2 / 5 Gbps) & 6 bare-metal BGP PoPs (16c EPYC, 64 GB RAM, 2 TB NVMe, 10G/PoP = 60G agg.\ egress) + 3 \texttt{/24}s + 1G agg.\ relays & \$3,200--\$4,800 & $\sim$\$0.15 & Bare-metal commits + overage transit \\
+    100,000 RPS & 260B req $\cdot$ 6.5 PB/mo (20 / 50 Gbps) & 12 staked PoPs (24--32c EPYC, 128 GB RAM, 2$\times$4 TB NVMe, 10G--25G/PoP = 150G agg.\ egress) + 10G agg.\ relays & \$18,000--\$25,000 & $\sim$\$0.08 & Unmetered 10G transit (\$1.1K--\$1.4K/PoP) \\
+    1,000,000 RPS & 2.6T req $\cdot$ 65 PB/mo (200 / 500 Gbps) & 35 dual-100G nodes across 15 colo PoPs + $6\times 100\text{G}$ IXP ports (600G agg.\ IXP; 120/300G @ 60\% offload) + 300G agg.\ transit (80/200G) = 900G agg.\ egress & \$160,000--\$220,000 & $\sim$\$0.07 & Wholesale transit (\$0.40/Mbps on 300G) + 6$\times$100G IXP + colo \\
+    10,000,000 RPS & 26T req $\cdot$ 650 PB/mo (2.0 / 5.0 Tbps) & 300 dual-100G/400G nodes across 50 PoPs + 6.0T agg.\ ISP PNIs/IXPs (1.6/4.0T @ 80\% offload) + 2.0T agg.\ Tier-1 transit (0.4/1.0T) = 8.0T agg.\ egress & \$900,000--\$1,400,000 & \$0.04--\$0.05 & Multi-Tbps Tier-1 transit (\$0.18/Mbps) + carrier-hotel power \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\end{document}

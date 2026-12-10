@@ -1,0 +1,8 @@
+node_modules/
+target/
+.local/
+*.log
+*.pid
+.DS_Store
+.counterflare-wallet.json
+*.wallet.json

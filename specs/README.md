@@ -1,0 +1,8 @@
+# Counterflare & x402 Work Shield Planning
+
+Design specifications, plain-language visual guide, launch roadmap, and scaling economics:
+
+1. [Counterflare visual guide](COUNTERFLARE-VISUAL-EXPLAINER.md) ([HTML](COUNTERFLARE-VISUAL-EXPLAINER.html)) covers browser admission, paid APIs, traffic limits, routing, origin tunnels, and funding.
+2. [`DECENTRALIZED-CLOUDFLARE.md`](DECENTRALIZED-CLOUDFLARE.md) — Core product & first-release scope, five decentralized edge pillars, TLS/tunnel trust matrix, profile-specific replay isolation, proof-carrying roaming cookies, Multi-ASN RPKI Anycast (MOAS) playbook, failover test matrix, and phased milestones.
+3. [`CLOUDFLARE-PARITY-AND-ONCHAIN.md`](CLOUDFLARE-PARITY-AND-ONCHAIN.md) — Zero-install browser `quai/scrypt-v1` WASM mechanics (vs. RandomX & SHA-256d), six origin-IP hiding topologies, `RFC 8901`/`XoT` multi-operator `DNSSEC`, zero-master-server browser/PoP BGP discovery, ICP-style Merkle-certified Edge CDN caching (vs. IPFS), 4-loop Quai on-chain vs. RAM architecture, human-vs-ASIC PoW math & two-tier publisher plans, 1–7 zero-hardware software wedge & standalone 2-repo packaging, operator personas & monthly net-profit economics (`1K`→`10M` RPS), lessons from prior art, and the **§9 Complete Participant Economic Ledger**.
+4. [`COUNTERFLARE-IEEE-7-LAYER-SPEC.pdf`](COUNTERFLARE-IEEE-7-LAYER-SPEC.pdf) ([LaTeX source](COUNTERFLARE-IEEE-7-LAYER-SPEC.tex)) — Formal seven-layer IEEE protocol specification draft covering L1–L7 data-plane & single-owner settlement invariants, immutable admission-grant cookies (`gid`), canonical `X-Edge-Receipt` Merkle verification, `RFC 8470` `425` `0-RTT` rules, native `QUAI` channel & `BandwidthEscrow` attestation, and network-wide scaling models.

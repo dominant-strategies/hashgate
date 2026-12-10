@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Counterflare — Plain-Language Visual Guide</title>
+<style>
+  @page {
+    size: letter;
+    margin: 0.55in 0.58in 0.60in 0.58in;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #0F172A;
+    background: #FFFFFF;
+    font-size: 10.4pt;
+    line-height: 1.54;
+  }
+  .container {
+    max-width: 920px;
+    margin: 0 auto;
+  }
+  .hero {
+    padding: 20px 24px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+    color: #F8FAFC;
+    margin-bottom: 18px;
+  }
+  .eyebrow {
+    display: inline-block;
+    font-size: 8.5pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #93C5FD;
+    margin-bottom: 6px;
+  }
+  .hero h1 {
+    margin: 0 0 8px 0;
+    font-size: 20pt;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+  .hero p {
+    margin: 0;
+    color: #CBD5E1;
+    font-size: 10.5pt;
+    line-height: 1.48;
+  }
+  h2 {
+    font-size: 14pt;
+    margin: 22px 0 8px 0;
+    color: #0F172A;
+    letter-spacing: -0.015em;
+    border-bottom: 2px solid #E2E8F0;
+    padding-bottom: 5px;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 11.2pt;
+    margin: 14px 0 5px 0;
+    color: #1E293B;
+    page-break-after: avoid;
+  }
+  p { margin: 0 0 9px 0; color: #334155; }
+  ul, ol { margin: 4px 0 11px 0; padding-left: 20px; color: #334155; }
+  li { margin-bottom: 4px; }
+  strong { color: #0F172A; }
+  code {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9.2pt;
+    background: #F1F5F9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #0F172A;
+  }
+  a { color: #2563EB; text-decoration: none; }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 12px 0 16px 0;
+  }
+  .card {
+    padding: 13px 15px;
+    border-radius: 11px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    break-inside: avoid;
+  }
+  .card h4 {
+    margin: 0 0 5px 0;
+    font-size: 10.4pt;
+    color: #0F172A;
+  }
+  .card p {
+    margin: 0;
+    font-size: 9.5pt;
+    line-height: 1.44;
+    color: #475569;
+  }
+  .callout {
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: #EFF6FF;
+    border-left: 4px solid #2563EB;
+    margin: 12px 0;
+    break-inside: avoid;
+  }
+  .callout p { margin: 0; font-size: 9.8pt; color: #1E3A8A; }
+  .figure-box {
+    margin: 14px 0 16px 0;
+    break-inside: avoid;
+  }
+  .caption {
+    margin-top: 6px;
+    font-size: 9pt;
+    color: #64748B;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0 16px 0;
+    font-size: 9.2pt;
+    break-inside: avoid;
+  }
+  th {
+    background: #F1F5F9;
+    color: #0F172A;
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 2px solid #CBD5E1;
+    font-weight: 700;
+  }
+  td {
+    padding: 7px 9px;
+    border-bottom: 1px solid #E2E8F0;
+    color: #334155;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #FAFBFD; }
+  .page-break { page-break-before: always; }
+  .footer-note {
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px solid #E2E8F0;
+    font-size: 8.8pt;
+    color: #64748B;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="hero">
+    <div class="eyebrow">Counterflare • Plain-Language Visual Guide</div>
+    <h1>Protect Websites Without CAPTCHAs and Meter Paid API Access</h1>
+    <p>An easy-reading companion to the formal 7-layer IEEE engineering specification—explaining how Counterflare protects websites and APIs, hides your server's IP address, routes browsers without a central master server, and pays everyone who runs the network.</p>
+  </div>
+
+  <h2>1. What Counterflare Is (in Plain English)</h2>
+  <p>Today, one company sits in front of roughly a fifth of the web. If it pushes one bad configuration update, millions of sites go dark at once. Meanwhile, AI crawlers scrape websites for free, site owners pay steep monthly WAF and bandwidth bills, and real humans get stuck clicking fire hydrants and traffic lights.</p>
+  <p><strong>Counterflare flips that model on its head with three simple rules:</strong></p>
+
+  <div class="grid-3">
+    <div class="card">
+      <h4>1. Protected Pages Require Admission</h4>
+      <p>Ordinary browsers solve a small puzzle without a wallet, plugin, or CAPTCHA. Operators can meter paid APIs separately.</p>
+    </div>
+    <div class="card">
+      <h4>2. No Single Company in the Middle</h4>
+      <p>Start by running Counterflare as free open-source software on your own server or Vercel app. When you want global CDN &amp; DDoS scale, independent bare-metal operators serve your traffic while your SSL &amp; DNS keys never leave your server.</p>
+    </div>
+    <div class="card">
+      <h4>3. Your Real Server IP Stays Invisible</h4>
+      <p>Your origin server closes all public ports and dials <em>out</em> through a 2-hop blinded tunnel—so neither attackers nor the edge operators serving your site ever learn your real IP address.</p>
+    </div>
+  </div>
+
+  <div class="figure-box">
+    <svg id="fig1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 470" style="width:100%;height:auto;font-family:Inter,system-ui,-apple-system,sans-serif;background:#F8FAFC;border-radius:14px;border:1px solid #E2E8F0;">
+
+    <defs>
+      
+        <linearGradient id="cyl-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3B82F6" />
+          <stop offset="45%" stop-color="#2563EB" />
+          <stop offset="100%" stop-color="#1D4ED8" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="45%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#8B5CF6" />
+          <stop offset="45%" stop-color="#7C3AED" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="45%" stop-color="#D97706" />
+          <stop offset="100%" stop-color="#B45309" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-slate" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="45%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#1E293B" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-rose" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="45%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#BE123C" />
+        </linearGradient>
+        
+      <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.12" />
+      </filter>
+      <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569" />
+      </marker>
+      <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB" />
+      </marker>
+      <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706" />
+      </marker>
+      <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED" />
+      </marker>
+      <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E11D48" />
+      </marker>
+    </defs>
+    
+<rect x="330" y="24" width="230" height="310" rx="16" fill="#EFF6FF" stroke="#BFDBFE" stroke-dasharray="5,4" stroke-width="1.4" />
+<text x="445" y="45" text-anchor="middle" fill="#1E40AF" font-size="11.5" font-weight="700">STAKED EDGE PoP (NEAREST CITY)</text>
+<rect x="605" y="54" width="250" height="250" rx="16" fill="#F5F3FF" stroke="#DDD6FE" stroke-dasharray="5,4" stroke-width="1.4" />
+<text x="730" y="75" text-anchor="middle" fill="#5B21B6" font-size="11.5" font-weight="700">2-HOP BLINDED PRIVACY BRIDGE</text>
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="52" width="156" height="98" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="34" y="61" width="136" height="17" rx="8.5" fill="#EFF6FF" /><text x="102.0" y="73" text-anchor="middle" fill="#1D4ED8" font-size="9.5" font-weight="700">EVERYONE PAYS</text>
+      <text x="102.0" y="93" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Human Browser</text><text x="102.0" y="109" text-anchor="middle" fill="#475569" font-size="10.5">0.25s auto puzzle</text><text x="102.0" y="123" text-anchor="middle" fill="#475569" font-size="10.5">or Qi/QUAI fast pass</text><text x="102.0" y="137" text-anchor="middle" fill="#475569" font-size="10.5">(Zero install / CAPTCHA)</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="184" width="156" height="98" rx="12" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8" />
+      <rect x="34" y="193" width="136" height="17" rx="8.5" fill="#FFFBEB" /><text x="102.0" y="205" text-anchor="middle" fill="#B45309" font-size="9.5" font-weight="700">MACHINE TRAFFIC</text>
+      <text x="102.0" y="225" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">AI Crawler / API</text><text x="102.0" y="241" text-anchor="middle" fill="#475569" font-size="10.5">Pays per request:</text><text x="102.0" y="255" text-anchor="middle" fill="#475569" font-size="10.5">GPU, $99 Bitaxe,</text><text x="102.0" y="269" text-anchor="middle" fill="#475569" font-size="10.5">or QUAI / Qi</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="255" cy="218" rx="47.84" ry="9.35" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 203 132
+               L 203 214
+               A 52 11 0 0 0 307 214
+               L 307 132
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="255" cy="132" rx="52" ry="11"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="255" cy="132" rx="47" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 203 173.0 A 52 11 0 0 0 307 173.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="293.0" cy="169.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="255" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Internet BGP</text><text x="255" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Glue IPs +</text><text x="255" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Anycast Router</text>
+    </g>
+    
+        <rect x="195.0" y="108.0" width="120.0" height="18" rx="9"
+              fill="#F1F5F9" stroke="#334155" stroke-width="1.2" />
+        <text x="255" y="120.5" text-anchor="middle" fill="#334155"
+              font-size="9.8" font-weight="700">No Master Server</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="146" rx="79.12" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 359 76
+               L 359 142
+               A 86 12 0 0 0 531 142
+               L 531 76
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="76" rx="86" ry="12"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="76" rx="81" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 109.0 A 86 12 0 0 0 531 109.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="105.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="105" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Port-53 DNS Node</text><text x="445" y="121" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Pre-signed DNSSEC</text><text x="445" y="135" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">answers from RAM</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="246" rx="79.12" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 359 168
+               L 359 242
+               A 86 12 0 0 0 531 242
+               L 531 168
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="168" rx="86" ry="12"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="168" rx="81" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 192.7 A 86 12 0 0 0 531 192.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="188.7" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 359 217.3 A 86 12 0 0 0 531 217.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="213.3" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="197" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Edge Gate &amp; Cache</text><text x="445" y="213" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">402 Verify + Souin CDN</text><text x="445" y="227" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">+ Coraza Firewall</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="324" rx="79.12" ry="9.35" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 359 266
+               L 359 320
+               A 86 11 0 0 0 531 320
+               L 531 266
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="266" rx="86" ry="11"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="266" rx="81" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 293.0 A 86 11 0 0 0 531 293.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="289.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="295" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Local Grant Store</text><text x="445" y="311" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Spent proofs &amp; quotas</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="672" cy="244" rx="49.68" ry="9.35" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 618 132
+               L 618 240
+               A 54 11 0 0 0 726 240
+               L 726 132
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="672" cy="132" rx="54" ry="11"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="672" cy="132" rx="49" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 618 186.0 A 54 11 0 0 0 726 186.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="712.0" cy="182.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="672" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hop 2 Relay</text><text x="672" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Knows domain</text><text x="672" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">No origin IP</text><text x="672" y="205" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(ASN B)</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="792" cy="244" rx="49.68" ry="9.35" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 738 132
+               L 738 240
+               A 54 11 0 0 0 846 240
+               L 846 132
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="792" cy="132" rx="54" ry="11"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="792" cy="132" rx="49" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 738 186.0 A 54 11 0 0 0 846 186.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="832.0" cy="182.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="792" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hop 1 Guard</text><text x="792" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Sees origin IP</text><text x="792" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">No domain</text><text x="792" y="205" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(ASN C / VPN)</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="972" cy="256" rx="75.44" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 890 116
+               L 890 252
+               A 82 13 0 0 0 1054 252
+               L 1054 116
+               Z"
+            fill="url(#cyl-emerald)" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="972" cy="116" rx="82" ry="13"
+               fill="#34D399" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="972" cy="116" rx="77" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 890 161.3 A 82 13 0 0 0 1054 161.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1040.0" cy="157.3" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 890 206.7 A 82 13 0 0 0 1054 206.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1040.0" cy="202.7" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="972" y="145" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hidden Origin</text><text x="972" y="161" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Public ports CLOSED</text><text x="972" y="175" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Holds SSL &amp; DNS</text><text x="972" y="189" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">keys offline</text><text x="972" y="203" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Outbound tunnel only</text>
+    </g>
+    
+        <rect x="912.0" y="90.0" width="120.0" height="18" rx="9"
+              fill="#ECFDF5" stroke="#059669" stroke-width="1.2" />
+        <text x="972" y="102.5" text-anchor="middle" fill="#047857"
+              font-size="9.8" font-weight="700">Your Real Server</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="575" cy="452" rx="182.16" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 377 376
+               L 377 448
+               A 198 12 0 0 0 773 448
+               L 773 376
+               Z"
+            fill="url(#cyl-amber)" stroke="#78350F" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="575" cy="376" rx="198" ry="12"
+               fill="#FBBF24" stroke="#78350F" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="575" cy="376" rx="193" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 377 412.0 A 198 12 0 0 0 773 412.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="759.0" cy="408.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="575" y="405" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Quai Cyprus-1 Blockchain (Background Only)</text><text x="575" y="421" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Config version hashes  •  Live mining block templates</text><text x="575" y="435" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Operator QUAI stake  •  Hourly Bandwidth Escrow</text>
+    </g>
+    
+    
+<path d="M 180 102 C 198 102, 196 152, 203 160" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+<path d="M 180 232 C 198 232, 196 190, 203 182" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrow-amber)" />
+<line x1="307" y1="156" x2="355" y2="112" stroke="#2563EB" stroke-width="2.0" marker-end="url(#arrow-blue)" />
+<line x1="307" y1="184" x2="355" y2="202" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)" />
+<line x1="445" y1="242" x2="445" y2="254" stroke="#334155" stroke-width="1.8" marker-end="url(#arrow-slate)" />
+<line x1="531" y1="202" x2="614" y2="188" stroke="#7C3AED" stroke-width="2.3" marker-end="url(#arrow-violet)" />
+
+    <rect x="535.5" y="158.0" width="75.0" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.1" />
+    <text x="573" y="171.0" text-anchor="middle" fill="#6D28D9"
+          font-size="9.8" font-weight="600">Cache miss</text>
+    
+<line x1="726" y1="186" x2="736" y2="186" stroke="#7C3AED" stroke-width="2.3" marker-end="url(#arrow-violet)" />
+<line x1="890" y1="186" x2="848" y2="186" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-emerald)" />
+
+    <rect x="818.5" y="266.0" width="187.1" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#059669" stroke-width="1.1" />
+    <text x="912" y="279.0" text-anchor="middle" fill="#047857"
+          font-size="9.8" font-weight="600">Dials OUT only (0 open ports)</text>
+    
+<path d="M 445 325 L 445 368" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+
+    <rect x="227.8" y="345.0" width="234.3" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#D97706" stroke-width="1.1" />
+    <text x="345" y="358.0" text-anchor="middle" fill="#B45309"
+          font-size="9.8" font-weight="600">Async jobs &amp; config watch (0 ms wait)</text>
+    
+<path d="M 972 256 C 972 395, 835 412, 777 412" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+
+    <rect x="800.3" y="362.0" width="169.4" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#D97706" stroke-width="1.1" />
+    <text x="885" y="375.0" text-anchor="middle" fill="#B45309"
+          font-size="9.8" font-weight="600">Tunneled vouchers &amp; hashes</text>
+    
+</svg>
+    <div class="caption"><strong>Visualizer 1 — The Counterflare Network at a Glance:</strong> Visitors connect to the physically nearest Edge PoP cylinder. Fast cache hits never leave the PoP; cache misses travel through a 2-hop privacy bridge to your closed-port server. Live requests never wait on the blockchain.</div>
+  </div>
+
+  <div class="callout">
+    <p><strong>Golden Speed Rule — Live Traffic Never Waits on the Blockchain:</strong> Every DNS lookup, cached file, session cookie, and puzzle check runs in local server RAM in microseconds. The Quai blockchain works quietly in the background to supply mining block templates, sync config version hashes, and settle operator payouts in hourly batches.</p>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>2. Browser Admission, Paid APIs, and Traffic Limits</h2>
+  <p>Protected routes require a valid grant or payment even when a request arrives from a residential IP with a familiar TLS fingerprint. The puzzle adds a cost to opening a session. Mining hardware can solve it quickly, so every session stays subject to traffic limits.</p>
+
+  <div class="figure-box">
+    <svg id="fig2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 430" style="width:100%;height:auto;font-family:Inter,system-ui,-apple-system,sans-serif;background:#F8FAFC;border-radius:14px;border:1px solid #E2E8F0;">
+
+    <defs>
+      
+        <linearGradient id="cyl-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3B82F6" />
+          <stop offset="45%" stop-color="#2563EB" />
+          <stop offset="100%" stop-color="#1D4ED8" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="45%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#8B5CF6" />
+          <stop offset="45%" stop-color="#7C3AED" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="45%" stop-color="#D97706" />
+          <stop offset="100%" stop-color="#B45309" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-slate" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="45%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#1E293B" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-rose" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="45%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#BE123C" />
+        </linearGradient>
+        
+      <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.12" />
+      </filter>
+      <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569" />
+      </marker>
+      <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB" />
+      </marker>
+      <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706" />
+      </marker>
+      <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED" />
+      </marker>
+      <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E11D48" />
+      </marker>
+    </defs>
+    
+<rect x="20" y="20" width="665" height="118" rx="12" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2" />
+<rect x="20" y="154" width="665" height="118" rx="12" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2" />
+<rect x="20" y="288" width="665" height="122" rx="12" fill="#FFF1F2" stroke="#FECDD3" stroke-width="1.2" />
+
+    <g filter="url(#soft-shadow)">
+      <rect x="34" y="34" width="168" height="90" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="44" y="43" width="148" height="17" rx="8.5" fill="#EFF6FF" /><text x="118.0" y="55" text-anchor="middle" fill="#1D4ED8" font-size="9.5" font-weight="700">DEFAULT HUMAN LANE</text>
+      <text x="118.0" y="75" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">1. Everyday Browser</text><text x="118.0" y="91" text-anchor="middle" fill="#475569" font-size="10.5">No wallet, no install</text><text x="118.0" y="105" text-anchor="middle" fill="#475569" font-size="10.5">Visits protected page</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="242" y="34" width="195" height="90" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="252" y="43" width="175" height="17" rx="8.5" fill="#EFF6FF" /><text x="339.5" y="55" text-anchor="middle" fill="#1D4ED8" font-size="9.5" font-weight="700">HTTP 402</text>
+      <text x="339.5" y="75" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Bounded Browser Puzzle</text><text x="339.5" y="91" text-anchor="middle" fill="#475569" font-size="10.5">&lt;23 KB page runs WASM</text><text x="339.5" y="105" text-anchor="middle" fill="#475569" font-size="10.5">Scrypt in Web Workers</text><text x="339.5" y="119" text-anchor="middle" fill="#475569" font-size="10.5">Workers stop after solving</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="478" y="34" width="192" height="90" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="488" y="43" width="172" height="17" rx="8.5" fill="#EFF6FF" /><text x="574.0" y="55" text-anchor="middle" fill="#1D4ED8" font-size="9.5" font-weight="700">ADMITTED</text>
+      <text x="574.0" y="75" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Scoped Session Grant</text><text x="574.0" y="91" text-anchor="middle" fill="#475569" font-size="10.5">Short-lived grant</text><text x="574.0" y="105" text-anchor="middle" fill="#475569" font-size="10.5">Request and rate limits</text>
+    </g>
+    
+<line x1="202" y1="79" x2="238" y2="79" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+<line x1="437" y1="79" x2="474" y2="79" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+
+    <g filter="url(#soft-shadow)">
+      <rect x="34" y="168" width="168" height="90" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="44" y="177" width="148" height="17" rx="8.5" fill="#ECFDF5" /><text x="118.0" y="189" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">PAID ACCESS</text>
+      <text x="118.0" y="209" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">2. Paying Client</text><text x="118.0" y="225" text-anchor="middle" fill="#475569" font-size="10.5">Wallet or funded API</text><text x="118.0" y="239" text-anchor="middle" fill="#475569" font-size="10.5">payment channel</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="242" y="168" width="195" height="90" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="252" y="177" width="175" height="17" rx="8.5" fill="#ECFDF5" /><text x="339.5" y="189" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">PUBLISHER PRICING</text>
+      <text x="339.5" y="209" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Authorize Payment</text><text x="339.5" y="225" text-anchor="middle" fill="#475569" font-size="10.5">Qi or QUAI exact payment</text><text x="339.5" y="239" text-anchor="middle" fill="#475569" font-size="10.5">or QUAI channel voucher</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="478" y="168" width="192" height="90" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="488" y="177" width="172" height="17" rx="8.5" fill="#ECFDF5" /><text x="574.0" y="189" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">METERED</text>
+      <text x="574.0" y="209" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Premium / API Access</text><text x="574.0" y="225" text-anchor="middle" fill="#475569" font-size="10.5">Paid requests stay within</text><text x="574.0" y="239" text-anchor="middle" fill="#475569" font-size="10.5">route capacity limits</text>
+    </g>
+    
+<line x1="202" y1="213" x2="238" y2="213" stroke="#059669" stroke-width="2.2" marker-end="url(#arrow-emerald)" />
+<line x1="437" y1="213" x2="474" y2="213" stroke="#059669" stroke-width="2.2" marker-end="url(#arrow-emerald)" />
+
+    <g filter="url(#soft-shadow)">
+      <rect x="34" y="304" width="168" height="90" rx="12" fill="#FFFFFF" stroke="#E11D48" stroke-width="1.8" />
+      <rect x="44" y="313" width="148" height="17" rx="8.5" fill="#FFF1F2" /><text x="118.0" y="325" text-anchor="middle" fill="#BE123C" font-size="9.5" font-weight="700">TRAFFIC PRESSURE</text>
+      <text x="118.0" y="345" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">3. Scraper Flood</text><text x="118.0" y="361" text-anchor="middle" fill="#475569" font-size="10.5">High request volume</text><text x="118.0" y="375" text-anchor="middle" fill="#475569" font-size="10.5">from any source</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="242" y="304" width="195" height="90" rx="12" fill="#FFFFFF" stroke="#E11D48" stroke-width="1.8" />
+      <rect x="252" y="313" width="175" height="17" rx="8.5" fill="#FFF1F2" /><text x="339.5" y="325" text-anchor="middle" fill="#BE123C" font-size="9.5" font-weight="700">APPLIES TO PAID TRAFFIC</text>
+      <text x="339.5" y="345" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Enforce Capacity</text><text x="339.5" y="361" text-anchor="middle" fill="#475569" font-size="10.5">Bound requests, concurrency</text><text x="339.5" y="375" text-anchor="middle" fill="#475569" font-size="10.5">and outgoing traffic</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="478" y="304" width="192" height="90" rx="12" fill="#FFFFFF" stroke="#E11D48" stroke-width="1.8" />
+      <rect x="488" y="313" width="172" height="17" rx="8.5" fill="#FFF1F2" /><text x="574.0" y="325" text-anchor="middle" fill="#BE123C" font-size="9.5" font-weight="700">PROTECT THE ORIGIN</text>
+      <text x="574.0" y="345" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Shed Excess Traffic</text><text x="574.0" y="361" text-anchor="middle" fill="#475569" font-size="10.5">429 for quota limits</text><text x="574.0" y="375" text-anchor="middle" fill="#475569" font-size="10.5">503 for origin overload</text>
+    </g>
+    
+<line x1="202" y1="349" x2="238" y2="349" stroke="#E11D48" stroke-width="2.2" marker-end="url(#arrow-rose)" />
+<line x1="437" y1="349" x2="474" y2="349" stroke="#E11D48" stroke-width="2.2" marker-end="url(#arrow-rose)" />
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="786" cy="180" rx="75.44" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 704 84
+               L 704 176
+               A 82 13 0 0 0 868 176
+               L 868 84
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="786" cy="84" rx="82" ry="13"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="786" cy="84" rx="77" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 704 114.7 A 82 13 0 0 0 868 114.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="854.0" cy="110.7" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 704 145.3 A 82 13 0 0 0 868 145.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="854.0" cy="141.3" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="786" y="113" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Edge Cache &amp; WAF</text><text x="786" y="129" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Serves cached pages</text><text x="786" y="143" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">at RAM speed (0 hops)</text><text x="786" y="157" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">before touching origin</text>
+    </g>
+    
+        <rect x="729.2" y="58.0" width="113.5" height="18" rx="9"
+              fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2" />
+        <text x="786" y="70.5" text-anchor="middle" fill="#1D4ED8"
+              font-size="9.8" font-weight="700">Edge Data Plane</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="986" cy="180" rx="64.4" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 916 84
+               L 916 176
+               A 70 12 0 0 0 1056 176
+               L 1056 84
+               Z"
+            fill="url(#cyl-emerald)" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="986" cy="84" rx="70" ry="12"
+               fill="#34D399" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="986" cy="84" rx="65" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 916 130.0 A 70 12 0 0 0 1056 130.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1042.0" cy="126.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="986" y="113" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Origin App</text><text x="986" y="129" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Receives traffic</text><text x="986" y="143" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">within its limits</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="892" cy="382" rx="121.44000000000001" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 760 286
+               L 760 378
+               A 132 13 0 0 0 1024 378
+               L 1024 286
+               Z"
+            fill="url(#cyl-amber)" stroke="#78350F" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="892" cy="286" rx="132" ry="13"
+               fill="#FBBF24" stroke="#78350F" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="892" cy="286" rx="127" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 760 316.7 A 132 13 0 0 0 1024 316.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1010.0" cy="312.7" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 760 347.3 A 132 13 0 0 0 1024 347.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1010.0" cy="343.3" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="892" y="315" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Site Owner Quai Wallet</text><text x="892" y="331" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Receives settled payments</text><text x="892" y="345" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">and any credited</text><text x="892" y="359" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">mining rewards</text>
+    </g>
+    
+        <rect x="825.5" y="260.0" width="133.0" height="18" rx="9"
+              fill="#FFFBEB" stroke="#D97706" stroke-width="1.2" />
+        <text x="892" y="272.5" text-anchor="middle" fill="#B45309"
+              font-size="9.8" font-weight="700">Tracked Separately</text>
+        
+    
+<path d="M 670 79 L 701 115" fill="none" stroke="#2563EB" stroke-width="2.3" marker-end="url(#arrow-blue)" />
+<path d="M 670 213 L 701 148" fill="none" stroke="#059669" stroke-width="2.3" marker-end="url(#arrow-emerald)" />
+<line x1="868" y1="130" x2="912" y2="130" stroke="#059669" stroke-width="2.3" marker-end="url(#arrow-emerald)" />
+<path d="M 670 228 C 720 228, 730 315, 756 322" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrow-amber)" />
+</svg>
+    <div class="caption"><strong>Visualizer 2. Browser admission, paid API access, and overload handling.</strong></div>
+  </div>
+
+  <ul>
+    <li><strong>Everyday Browsers.</strong> On your first visit, the edge sends a <code>&lt;23 KB</code> self-solving webpage (<code>HTTP 402</code>). Your browser solves a bounded <code>Scrypt</code> puzzle, then stops the workers and receives a short-lived, scoped grant. Only eligible shares submitted on live jobs can go on to earn a Quai payout.</li>
+    <li><strong>The <code>Qi</code> / <code>QUAI</code> Wallet Fast-Lane (0 Hashing):</strong> Visitors with a Quai wallet (or API callers using <a href="https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement.md#use-cases">batched cumulative vouchers</a> or <a href="https://github.com/x402-foundation/x402/issues/2273">metered streaming top-ups</a>) skip the puzzle completely. Paying just <strong><code>$0.001</code></strong> covers <code>5 MB</code> of CDN bandwidth <strong>33&times; over</strong>—unlocking ad-free articles and downloads with no signup or credit card.</li>
+    <li><strong>Scraper Floods and Hardware Clients.</strong> Shield holds the browser puzzle fixed. During a surge, eligible returning visitors get a reserved share, new visitors can wait at the edge, and paid API calls stay within their own budget. Unsolved requests earn no mining revenue.</li>
+  </ul>
+
+  <h2>3. How Browsers Find You (With Zero Extensions or Master Servers)</h2>
+  <p>A common question: <em>"If there's no central Cloudflare company and visitors don't install a browser extension, how does Safari or Chrome know which independent server to talk to?"</em></p>
+  <p>It uses two standard features built into the Internet backbone since the 1990s: <strong>Domain Glue Records</strong> and <strong>BGP Anycast</strong>.</p>
+
+  <div class="figure-box">
+    <svg id="fig3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 390" style="width:100%;height:auto;font-family:Inter,system-ui,-apple-system,sans-serif;background:#F8FAFC;border-radius:14px;border:1px solid #E2E8F0;">
+
+    <defs>
+      
+        <linearGradient id="cyl-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3B82F6" />
+          <stop offset="45%" stop-color="#2563EB" />
+          <stop offset="100%" stop-color="#1D4ED8" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="45%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#8B5CF6" />
+          <stop offset="45%" stop-color="#7C3AED" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="45%" stop-color="#D97706" />
+          <stop offset="100%" stop-color="#B45309" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-slate" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="45%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#1E293B" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-rose" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="45%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#BE123C" />
+        </linearGradient>
+        
+      <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.12" />
+      </filter>
+      <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569" />
+      </marker>
+      <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB" />
+      </marker>
+      <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706" />
+      </marker>
+      <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED" />
+      </marker>
+      <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E11D48" />
+      </marker>
+    </defs>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="26" y="46" width="162" height="86" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="36" y="55" width="142" height="17" rx="8.5" fill="#EFF6FF" /><text x="107.0" y="67" text-anchor="middle" fill="#1D4ED8" font-size="9.5" font-weight="700">EUROPE</text>
+      <text x="107.0" y="87" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Visitor in Berlin</text><text x="107.0" y="103" text-anchor="middle" fill="#475569" font-size="10.5">Types yoursite.com</text><text x="107.0" y="117" text-anchor="middle" fill="#475569" font-size="10.5">in normal Safari/Chrome</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="26" y="250" width="162" height="86" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="36" y="259" width="142" height="17" rx="8.5" fill="#ECFDF5" /><text x="107.0" y="271" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">ASIA-PACIFIC</text>
+      <text x="107.0" y="291" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Visitor in Tokyo</text><text x="107.0" y="307" text-anchor="middle" fill="#475569" font-size="10.5">Types yoursite.com</text><text x="107.0" y="321" text-anchor="middle" fill="#475569" font-size="10.5">in normal Safari/Chrome</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="292" cy="244" rx="68.08" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 218 144
+               L 218 240
+               A 74 12 0 0 0 366 240
+               L 366 144
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="292" cy="144" rx="74" ry="12"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="292" cy="144" rx="69" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 218 192.0 A 74 12 0 0 0 366 192.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="352.0" cy="188.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="292" y="173" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">.com Glue DNS</text><text x="292" y="189" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">ns1 = 198.51.100.53</text><text x="292" y="203" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">ns2 = 203.0.113.53</text><text x="292" y="217" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(Standard TLD root)</text>
+    </g>
+    
+        <rect x="225.5" y="119.0" width="133.0" height="18" rx="9"
+              fill="#F1F5F9" stroke="#334155" stroke-width="1.2" />
+        <text x="292" y="131.5" text-anchor="middle" fill="#334155"
+              font-size="9.8" font-weight="700">1. Domain Glue IPs</text>
+        
+    
+<rect x="446" y="22" width="376" height="346" rx="16" fill="#EFF6FF" stroke="#93C5FD" stroke-dasharray="5,4" stroke-width="1.5" />
+<text x="634" y="44" text-anchor="middle" fill="#1E3A8A" font-size="11.2" font-weight="700">2. SHARED ANYCAST IP BLOCKS (POOL A + BACKUP POOL B)</text>
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="550" cy="172" rx="73.60000000000001" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 470 86
+               L 470 168
+               A 80 12 0 0 0 630 168
+               L 630 86
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="550" cy="86" rx="80" ry="12"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="550" cy="86" rx="75" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 470 127.0 A 80 12 0 0 0 630 127.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="616.0" cy="123.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="550" y="115" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Frankfurt PoP</text><text x="550" y="131" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Validator Shop ASN</text><text x="550" y="145" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">3 fiber hops away</text>
+    </g>
+    
+        <rect x="493.2" y="61.0" width="113.5" height="18" rx="9"
+              fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2" />
+        <text x="550" y="73.5" text-anchor="middle" fill="#1D4ED8"
+              font-size="9.8" font-weight="700">Pool A • Europe</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="550" cy="338" rx="73.60000000000001" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 470 252
+               L 470 334
+               A 80 12 0 0 0 630 334
+               L 630 252
+               Z"
+            fill="url(#cyl-emerald)" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="550" cy="252" rx="80" ry="12"
+               fill="#34D399" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="550" cy="252" rx="75" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 470 293.0 A 80 12 0 0 0 630 293.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="616.0" cy="289.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="550" y="281" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Tokyo PoP</text><text x="550" y="297" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Indie Cloud ASN</text><text x="550" y="311" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">2 fiber hops away</text>
+    </g>
+    
+        <rect x="499.8" y="227.0" width="100.5" height="18" rx="9"
+              fill="#ECFDF5" stroke="#059669" stroke-width="1.2" />
+        <text x="550" y="239.5" text-anchor="middle" fill="#047857"
+              font-size="9.8" font-weight="700">Pool A • Asia</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="728" cy="256" rx="71.76" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 650 168
+               L 650 252
+               A 78 12 0 0 0 806 252
+               L 806 168
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="728" cy="168" rx="78" ry="12"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="728" cy="168" rx="73" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 650 210.0 A 78 12 0 0 0 806 210.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="792.0" cy="206.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="728" y="197" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Pool B Backup</text><text x="728" y="213" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">203.0.113.x (Separate</text><text x="728" y="227" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">operators &amp; IP block)</text>
+    </g>
+    
+        <rect x="658.2" y="143.0" width="139.5" height="18" rx="9"
+              fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.2" />
+        <text x="728" y="155.5" text-anchor="middle" fill="#6D28D9"
+              font-size="9.8" font-weight="700">Auto 250ms Failover</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="956" cy="252" rx="84.64" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 864 142
+               L 864 248
+               A 92 13 0 0 0 1048 248
+               L 1048 142
+               Z"
+            fill="url(#cyl-amber)" stroke="#78350F" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="956" cy="142" rx="92" ry="13"
+               fill="#FBBF24" stroke="#78350F" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="956" cy="142" rx="87" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 864 177.3 A 92 13 0 0 0 1048 177.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1034.0" cy="173.3" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 864 212.7 A 92 13 0 0 0 1048 212.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1034.0" cy="208.7" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="956" y="171" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Quai Operator List</text><text x="956" y="187" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">OperatorRegistry:</text><text x="956" y="201" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Staked keys, IPs,</text><text x="956" y="215" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">&amp; P2P sync peers</text><text x="956" y="229" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(No master API!)</text>
+    </g>
+    
+        <rect x="860.2" y="116.0" width="191.5" height="18" rx="9"
+              fill="#FFFBEB" stroke="#D97706" stroke-width="1.2" />
+        <text x="956" y="128.5" text-anchor="middle" fill="#B45309"
+              font-size="9.8" font-weight="700">3. How PoPs Find Each Other</text>
+        
+    
+<path d="M 188 89 C 210 89, 210 168, 216 175" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)" />
+<path d="M 188 293 C 210 293, 210 215, 216 208" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)" />
+<path d="M 366 172 L 466 128" fill="none" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)" />
+
+    <rect x="381.6" y="108.0" width="80.9" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#2563EB" stroke-width="1.1" />
+    <text x="422" y="121.0" text-anchor="middle" fill="#1D4ED8"
+          font-size="9.8" font-weight="600">BGP nearest</text>
+    
+<path d="M 366 212 L 466 286" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-emerald)" />
+
+    <rect x="381.6" y="262.0" width="80.9" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#059669" stroke-width="1.1" />
+    <text x="422" y="275.0" text-anchor="middle" fill="#047857"
+          font-size="9.8" font-weight="600">BGP nearest</text>
+    
+<line x1="625" y1="138" x2="646" y2="185" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-violet)" />
+<line x1="625" y1="278" x2="646" y2="232" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-violet)" />
+<line x1="863" y1="175" x2="806" y2="198" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+<path d="M 863 160 C 800 95, 690 95, 628 112" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+<path d="M 863 228 C 800 305, 690 305, 628 295" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+</svg>
+    <div class="caption"><strong>Visualizer 3 — Zero-Master-Server Routing:</strong> Multiple staked operators around the world announce the exact same Anycast IP block. Internet fiber routers automatically send each visitor to the closest city, while backup Pool B catches failovers in ~250 ms.</div>
+  </div>
+
+  <ol>
+    <li><strong>Glue IPs at Your Domain Registrar (<code>$0</code> extra):</strong> Instead of pointing your domain at <code>ns.cloudflare.com</code>, you set glue records under your own name (<code>ns1.yoursite.com = 198.51.100.53</code>, <code>ns2 = 203.0.113.53</code>) at Namecheap, Porkbun, or Route53.</li>
+    <li><strong>1 IP = 5 Cities Worldwide (BGP Anycast):</strong> Five independent data-center operators (in Virginia, Frankfurt, Tokyo, Los Angeles, and S&atilde;o Paulo—the same type of bare-metal teams that run Quai miners, Solana/ETH validators, and regional VPS hosts) all legally announce <code>198.51.100.0/24</code> via BGP. Your ISP's own routers automatically send Berlin visitors to Frankfurt and Japanese visitors to Tokyo.</li>
+    <li><strong>How Servers Find Each Other Without a Company API:</strong> Just like Bitcoin or Quai nodes, every staked operator posts its public key and sync address in the <code>OperatorRegistry</code> smart contract on Quai. New servers read the roster straight from a local Quai node and connect peer-to-peer.</li>
+    <li><strong>How Your Origin IP Stays Hidden From Those Operators:</strong> Your origin server closes ports <code>80</code> and <code>443</code> completely and dials <em>out</em> through <strong>Hop 1 (Guard)</strong> to <strong>Hop 2 (Rendezvous)</strong>. Hop 1 sees your server's IP but has no idea which website is inside the encrypted pipe; Hop 2 and the Edge PoPs know your website name, but only ever see Hop 1's IP.</li>
+  </ol>
+
+  <div class="page-break"></div>
+
+  <h2>4. Who Pays Whom: Cloudflare Cost Comparison &amp; Operator Earnings</h2>
+  <p>Let's look at real physics and real dollars—no token-printing hype:</p>
+  <ul>
+    <li><strong>How We Fund Traffic.</strong> Publisher fees, funded API usage, or bandwidth escrow cover delivery costs. Actual mining payouts are a separate rebate. A valid browser proof may earn no reward, and even paid traffic uses capacity.</li>
+    <li><strong>Zero-Wallet Day 1 for Regular Developers:</strong> If you deploy Counterflare without pasting a crypto wallet, it auto-generates a local receive-only Quai key on your server. You use it purely to block bots—and sweep any won Quai rewards later whenever you want.</li>
+  </ul>
+
+  <div class="figure-box">
+    <svg id="fig4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 410" style="width:100%;height:auto;font-family:Inter,system-ui,-apple-system,sans-serif;background:#F8FAFC;border-radius:14px;border:1px solid #E2E8F0;">
+
+    <defs>
+      
+        <linearGradient id="cyl-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3B82F6" />
+          <stop offset="45%" stop-color="#2563EB" />
+          <stop offset="100%" stop-color="#1D4ED8" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="45%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#8B5CF6" />
+          <stop offset="45%" stop-color="#7C3AED" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="45%" stop-color="#D97706" />
+          <stop offset="100%" stop-color="#B45309" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-slate" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="45%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#1E293B" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-rose" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="45%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#BE123C" />
+        </linearGradient>
+        
+      <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.12" />
+      </filter>
+      <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569" />
+      </marker>
+      <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB" />
+      </marker>
+      <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706" />
+      </marker>
+      <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED" />
+      </marker>
+      <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E11D48" />
+      </marker>
+    </defs>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="48" width="190" height="118" rx="12" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8" />
+      <rect x="34" y="57" width="170" height="17" rx="8.5" fill="#FFFBEB" /><text x="119.0" y="69" text-anchor="middle" fill="#B45309" font-size="9.5" font-weight="700">INCOMING TRAFFIC</text>
+      <text x="119.0" y="89" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Scrapers, AI Agents &amp; Users</text><text x="119.0" y="105" text-anchor="middle" fill="#475569" font-size="10.5">• Browsers: 0.25s puzzle or Qi/QUAI</text><text x="119.0" y="119" text-anchor="middle" fill="#475569" font-size="10.5">• $99 Bitaxe / GPU: &lt;0.1s proof</text><text x="119.0" y="133" text-anchor="middle" fill="#475569" font-size="10.5">• AI Crawlers: $0.0005-$0.005/req</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="232" width="190" height="118" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="34" y="241" width="170" height="17" rx="8.5" fill="#ECFDF5" /><text x="119.0" y="253" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">SITE OWNER</text>
+      <text x="119.0" y="273" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Website / API Owner</text><text x="119.0" y="289" text-anchor="middle" fill="#475569" font-size="10.5">• Saves 70-90% vs. Cloudflare</text><text x="119.0" y="303" text-anchor="middle" fill="#475569" font-size="10.5">• Free Tier: $0 out of pocket</text><text x="119.0" y="317" text-anchor="middle" fill="#475569" font-size="10.5">• CDN Tier: ~$6/TB in QUAI</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="395" cy="174" rx="93.84" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 293 68
+               L 293 170
+               A 102 13 0 0 0 497 170
+               L 497 68
+               Z"
+            fill="url(#cyl-amber)" stroke="#78350F" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="395" cy="68" rx="102" ry="13"
+               fill="#FBBF24" stroke="#78350F" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="395" cy="68" rx="97" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 293 102.0 A 102 13 0 0 0 497 102.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="483.0" cy="98.0" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 293 136.0 A 102 13 0 0 0 497 136.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="483.0" cy="132.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="395" y="97" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Quai Mining &amp; Fast-Lane</text><text x="395" y="113" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">100% of winning workshares</text><text x="395" y="127" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">+ Qi / QUAI API payments</text><text x="395" y="141" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(0% middleman cut)</text>
+    </g>
+    
+        <rect x="325.2" y="42.0" width="139.5" height="18" rx="9"
+              fill="#FFFBEB" stroke="#D97706" stroke-width="1.2" />
+        <text x="395" y="54.5" text-anchor="middle" fill="#B45309"
+              font-size="9.8" font-weight="700">x402 Revenue Stream</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="395" cy="356" rx="93.84" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 293 250
+               L 293 352
+               A 102 13 0 0 0 497 352
+               L 497 250
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="395" cy="250" rx="102" ry="13"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="395" cy="250" rx="97" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 293 284.0 A 102 13 0 0 0 497 284.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="483.0" cy="280.0" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 293 318.0 A 102 13 0 0 0 497 318.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="483.0" cy="314.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="395" y="279" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Bandwidth Escrow</text><text x="395" y="295" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Capped QUAI deposit on chain</text><text x="395" y="309" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Unpaid bot floods = $0 billed</text><text x="395" y="323" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Settled in hourly batches</text>
+    </g>
+    
+        <rect x="331.8" y="224.0" width="126.5" height="18" rx="9"
+              fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2" />
+        <text x="395" y="236.5" text-anchor="middle" fill="#1D4ED8"
+              font-size="9.8" font-weight="700">CDN &amp; DNS Funding</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="735" cy="148" rx="99.36" ry="11.049999999999999" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 627 58
+               L 627 144
+               A 108 13 0 0 0 843 144
+               L 843 58
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="735" cy="58" rx="108" ry="13"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="735" cy="58" rx="103" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 627 86.7 A 108 13 0 0 0 843 86.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="829.0" cy="82.7" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 627 115.3 A 108 13 0 0 0 843 115.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="829.0" cy="111.3" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="735" y="87" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">10G Edge PoP Nodes</text><text x="735" y="103" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">90% of Bandwidth Escrow</text><text x="735" y="117" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">+ Free-Tier bot workshares</text><text x="735" y="131" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(+$1.2K to +$5.5K/mo net)</text>
+    </g>
+    
+        <rect x="649.0" y="32.0" width="172.0" height="18" rx="9"
+              fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2" />
+        <text x="735" y="44.5" text-anchor="middle" fill="#1D4ED8"
+              font-size="9.8" font-weight="700">5+ Independent Operators</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="735" cy="264" rx="99.36" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 627 184
+               L 627 260
+               A 108 12 0 0 0 843 260
+               L 843 184
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="735" cy="184" rx="108" ry="12"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="735" cy="184" rx="103" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 627 222.0 A 108 12 0 0 0 843 222.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="829.0" cy="218.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="735" y="213" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">DNS &amp; Relay Glue Nodes</text><text x="735" y="229" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Port-53 retainer &amp; 2-hop</text><text x="735" y="243" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">tunnel shares (+$80-$400/mo)</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="735" cy="376" rx="99.36" ry="10.2" fill="rgba(15,23,42,0.10)" />
+      <!-- Cylinder body -->
+      <path d="M 627 298
+               L 627 372
+               A 108 12 0 0 0 843 372
+               L 843 298
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="735" cy="298" rx="108" ry="12"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="735" cy="298" rx="103" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 627 335.0 A 108 12 0 0 0 843 335.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="829.0" cy="331.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="735" y="327" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Watchtower Auditors</text><text x="735" y="343" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">3-5% audit fee + 20-30%</text><text x="735" y="357" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">bounty on slashed cheaters</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="890" y="128" width="166" height="152" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.8" />
+      <rect x="900" y="137" width="146" height="17" rx="8.5" fill="#ECFDF5" /><text x="973.0" y="149" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="700">THE FLYWHEEL</text>
+      <text x="973.0" y="169" text-anchor="middle" fill="#0F172A" font-size="12.5" font-weight="700">Net Site Result</text><text x="973.0" y="185" text-anchor="middle" fill="#475569" font-size="10.5">AI-scraped docs &amp;</text><text x="973.0" y="199" text-anchor="middle" fill="#475569" font-size="10.5">APIs flip from a</text><text x="973.0" y="213" text-anchor="middle" fill="#475569" font-size="10.5">$500-$2,000/mo</text><text x="973.0" y="227" text-anchor="middle" fill="#475569" font-size="10.5">cloud bill into</text><text x="973.0" y="241" text-anchor="middle" fill="#475569" font-size="10.5">net monthly profit.</text>
+    </g>
+    
+<line x1="214" y1="108" x2="289" y2="115" stroke="#D97706" stroke-width="2.4" marker-end="url(#arrow-amber)" />
+<path d="M 330 165 C 280 205, 245 215, 216 250" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-emerald)" />
+
+    <rect x="213.0" y="188.0" width="134.0" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#059669" stroke-width="1.1" />
+    <text x="280" y="201.0" text-anchor="middle" fill="#047857"
+          font-size="9.8" font-weight="600">Paid sites keep 100%</text>
+    
+<line x1="497" y1="108" x2="623" y2="98" stroke="#D97706" stroke-width="2.0" stroke-dasharray="5,3" marker-end="url(#arrow-amber)" />
+
+    <rect x="493.0" y="72.0" width="134.0" height="19" rx="9.5"
+          fill="#FFFFFF" stroke="#D97706" stroke-width="1.1" />
+    <text x="560" y="85.0" text-anchor="middle" fill="#B45309"
+          font-size="9.8" font-weight="600">Free-Tier sites only</text>
+    
+<line x1="214" y1="296" x2="289" y2="298" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)" />
+<path d="M 497 278 C 565 278, 575 118, 623 112" fill="none" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)" />
+<path d="M 497 298 C 560 298, 575 224, 623 224" fill="none" stroke="#7C3AED" stroke-width="2.1" marker-end="url(#arrow-violet)" />
+<path d="M 497 318 C 560 318, 575 336, 623 336" fill="none" stroke="#475569" stroke-width="2.0" marker-end="url(#arrow-slate)" />
+<line x1="843" y1="105" x2="886" y2="175" stroke="#059669" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-emerald)" />
+</svg>
+    <div class="caption"><strong>Visualizer 4 — Complete Money &amp; Mining Flywheel:</strong> Paid-tier websites keep 100% of their mining &amp; API earnings and pay ~$6/TB for guaranteed global CDN delivery (75–90% below cloud CDNs). Free-tier indie sites pay $0 and let the serving PoP keep bot workshares.</div>
+  </div>
+
+  <h3>A. Site Owners: What It Costs vs. Cloudflare (and What You Make Back)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Website / App Type</th>
+        <th>Typical Cloudflare / Cloud Bill</th>
+        <th>Counterflare Gross Cost</th>
+        <th>Est. <code>x402</code> Earned Back</th>
+        <th>Net Monthly Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. Self-Hosted Software (Tools 1–7)</strong><br/><em>Own VPS, Docker, or Vercel</em></td>
+        <td><strong>$20 – $250+/mo</strong><br/><em>(CF Pro / Business)</em></td>
+        <td><strong>$0/mo</strong><br/><em>(Free open-source software)</em></td>
+        <td><strong>+$0 to +$500+/mo</strong><br/><em>(100% of bot/API shares)</em></td>
+        <td><strong>$0 bill + 100% of bot/API upside</strong></td>
+      </tr>
+      <tr>
+        <td><strong>2. Small Indie Site / Blog</strong><br/><em>(&lt;1 TB/mo, light traffic)</em></td>
+        <td><strong>$0 – $25/mo</strong><br/><em>(No Bot Mgmt/API Shield on Free)</em></td>
+        <td><strong>$0/mo</strong><br/><em>(Work-Funded Free Edge Tier)</em></td>
+        <td><strong>$0/mo</strong> <em>(PoP keeps <code>402</code> shares to fund free CDN)</em></td>
+        <td><strong>$0/mo</strong> <em>(Full CDN + WAF + bot wall)</em></td>
+      </tr>
+      <tr>
+        <td><strong>3. AI-Scraped Docs / News Site</strong><br/><em>(15 TB/mo + 10M AI crawls)</em></td>
+        <td><strong>$250 – $600/mo</strong> <em>(CF Biz)</em><br/><strong>$1,200 – $2,200/mo</strong> <em>(Vercel/AWS)</em></td>
+        <td><strong>~$95 – $115/mo</strong><br/><em>(~$6/TB Bandwidth Escrow)</em></td>
+        <td><strong>+$1,500 – $2,500/mo</strong><br/><em>(20% of crawls pay $0.001)</em></td>
+        <td><strong>+$1,400 to +$2,400/mo net profit</strong></td>
+      </tr>
+      <tr>
+        <td><strong>4. Keyless Public AI / Data API</strong><br/><em>(25M agent calls/mo)</em></td>
+        <td><strong>$200 – $1,500/mo</strong><br/><em>(Stripe can't bill $0.001 calls)</em></td>
+        <td><strong>~$40 – $120/mo</strong></td>
+        <td><strong>+$12,500 – $50,000/mo</strong><br/><em>($0.0005–$0.002 / call)</em></td>
+        <td><strong>+$12,400 to +$49,800/mo</strong> <em>(No API keys)</em></td>
+      </tr>
+      <tr>
+        <td><strong>5. Large SaaS / Media Platform</strong><br/><em>(200 TB/mo human assets)</em></td>
+        <td><strong>$3,500 – $12,000+/mo</strong> <em>(CF Ent.)</em><br/><strong>$7,000 – $18,000/mo</strong> <em>(AWS)</em></td>
+        <td><strong>~$1,100 – $1,400/mo</strong><br/><em>(Unpaid floods billed $0)</em></td>
+        <td><strong>+$50 – $2,000+/mo</strong><br/><em>(Lotto shares + Qi passes)</em></td>
+        <td><strong>70–90%+ lower net infra bill</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>B. What Visitors, Glue Nodes &amp; Edge Operators Pay and Earn</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Participant / Node Role</th>
+        <th>Out-of-Pocket Cost</th>
+        <th>What They Get or Earn (Design Estimates*)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Human Browser Visitor</strong></td>
+        <td><strong>$0 wallet required</strong> (~0.25s puzzle &approx; <code>$0.0000001</code> battery) <em>or</em> <strong>$0.001–$0.05</strong> <code>Qi</code>/<code>QUAI</code> instant pass</td>
+        <td>Zero CAPTCHAs, zero cross-site tracking, <code>0%</code> CPU while reading, optional ad-free pages.</td>
+      </tr>
+      <tr>
+        <td><strong>Power User (<code>$99</code> Bitaxe / GPU)</strong></td>
+        <td><strong>$0 wallet spend</strong> (~$0.0001 home electricity/call)</td>
+        <td><code>&lt;100 ms</code> account-free physical "Fast-Pass" across paid APIs and websites.</td>
+      </tr>
+      <tr>
+        <td><strong>10G Bare-Metal Edge PoP</strong><br/><em>(Data-center server + BGP ASN)</em></td>
+        <td><strong>$900 – $1,300/mo</strong> server rent + refundable <code>QUAI</code> stake</td>
+        <td><strong>+$700–$1,300/mo net</strong> early fill (~10% pipe) &rarr; <strong>+$4,000–$5,500/mo net</strong> steady fill (~30% pipe; <strong>+$1.2K–$2K/mo</strong> long-term equilibrium).</td>
+      </tr>
+      <tr>
+        <td><strong>Port-53 DNS Glue Node</strong><br/><em>(Serves <code>ns1..ns2</code> glue IPs)</em></td>
+        <td><strong>$0 extra box</strong> on 10G PoP (+ ~$28/mo share of <code>/24</code> IP lease), or <strong>$70–$180/mo</strong> standalone</td>
+        <td>Earns capped DNS retainer weighted by Watchtower uptime (~$0.15–$0.30/1M queries, half of Route53), netting <strong>+$100–$400/mo</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>2-Hop Privacy Relay Glue Node</strong><br/><em>(No BGP or ASN needed!)</em></td>
+        <td><strong>$4–$6/mo</strong> private VPS (site-owned) or <strong>$40–$150/mo</strong> community relay VPS + stake</td>
+        <td>Community relay operators earn origin-tunnel bandwidth shares, netting <strong>+$80–$250/mo profit</strong> (easiest entry node).</td>
+      </tr>
+      <tr>
+        <td><strong>Watchtower Auditor Node</strong></td>
+        <td><strong>$15 – $30/mo</strong> lightweight VPS</td>
+        <td>Shares 3–5% audit pool (<strong>+$50–$250/mo</strong>) + <strong>20–30% bounty</strong> when catching a cheating PoP's signed receipt.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>5. How It Rolls Out: Use 1–7 Today With $0 Hardware, Scale to 8–12 Next</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Ships Out-of-the-Box in Pure Software ($0 Hardware Run by Us)</th>
+        <th>Added by the Global Staked Edge Network (Bare-Metal PoPs)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <strong>1. Turnstile Replacement</strong> (<code>&lt;23 KB</code> <code>402</code> page + form widget + <code>x402Fetch</code>)<br/>
+          <strong>2. Bot Management</strong> (Fixed work admission and verified exemptions)<br/>
+          <strong>3. API Shield</strong> (Keyless per-call <code>work</code>, L1 <code>QUAI</code>/<code>Qi</code>, and <a href="https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement_evm.md#channel-creation-and-deposits">batched channel vouchers</a>)<br/>
+          <strong>4. Web Application Firewall</strong> (Open-source <code>Coraza</code> OWASP rules run <em>after</em> payment)<br/>
+          <strong>5. Rate Limiting</strong> (Bounded browser difficulty plus capacity limits that apply to paid traffic)<br/>
+          <strong>6. Auto SSL/TLS</strong> (Built-in Caddy Let's Encrypt TLS 1.3, HTTP/2 &amp; HTTP/3)<br/>
+          <strong>7. Waiting Room</strong> (Bounded waiting room for anonymous visitors)
+        </td>
+        <td>
+          <strong>8. Global Edge CDN</strong> (<code>Souin</code> RAM/NVMe cache with signed integrity receipts)<br/>
+          <strong>9. Decentralized Port-53 DNS</strong> (Offline-signed <code>DNSSEC</code> across multiple ASNs)<br/>
+          <strong>10. L3/L4 Volumetric DDoS Scrubbing</strong> (Wire-speed NIC <code>eBPF/XDP</code> packet drop)<br/>
+          <strong>11. Multi-Region Load Balancing</strong> (Automatic Anycast + health-checked failover)<br/>
+          <strong>12. Blinded Smart Routing</strong> (Persistent multiplexed 2-hop WireGuard/QUIC relays)
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="footer-note">
+    <strong>*Note on Current Prototype vs. Analytical Targets:</strong> The <code>3.1 KB</code> WebAssembly Scrypt solver, <code>22.9 KB</code> self-solving <code>402</code> webpage, single-owner replay protection, immutable session grants, and local proxy gate are built and browser-tested today. Global multi-ASN throughput, server verification latencies, EVM slashing gas costs, and monthly operator profit ranges are analytical design models to be benchmarked across pilot hardware and Quai Cyprus-1. For formal wire equations and protocol invariants, see <code>COUNTERFLARE-IEEE-7-LAYER-SPEC.pdf</code>.
+  </div>
+
+</div>
+</body>
+</html>

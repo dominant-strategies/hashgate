@@ -1,0 +1,192 @@
+{
+  "timestamp": "2026-12-10T18:33:26.594Z",
+  "cpuHost": "13th Gen Intel Core i9-13900KF (x86_64 Linux)",
+  "binaries": {
+    "arxtreeWasmRawBytes": 4659,
+    "arxtreeWasmGzipBytes": 1945,
+    "arxtreeWasmLinearMemoryMiB": 13.25,
+    "scryptSolverWasmRawBytes": 3104,
+    "scryptSolverWasmGzipBytes": 1534,
+    "proofWireBytes": 27,
+    "solidityAbiCalldataBytes": 164
+  },
+  "rustNativeAndMemoryTradeoffs": {
+    "algorithm": "quai/arxtree-v1",
+    "dBits": 19,
+    "leavesPerGraph": 524288,
+    "l1TableKiB": 128,
+    "l1InitRounds": 24,
+    "proofBytes": 27,
+    "solvers60Graphs": {
+      "referenceIndexOnly": {
+        "memoryMiB": 13.13,
+        "msPerGraph": 83.32,
+        "solvedOf60": 49,
+        "memoryRatio": 1,
+        "timeRatio": 1,
+        "memoryTimeProduct": 1
+      },
+      "valueCachedFast": {
+        "memoryMiB": 38.13,
+        "msPerGraph": 32.79,
+        "solvedOf60": 49,
+        "agreedWithRefOf60": 60,
+        "memoryRatio": 2.9,
+        "timeRatio": 0.39,
+        "memoryTimeProduct": 1.14
+      },
+      "losslessBucketSlicedHalfRamS2": {
+        "graphsTested": 20,
+        "solved": 16,
+        "agreedWithRef": 20,
+        "memoryMiB": 10.48,
+        "msPerGraph": 212.42,
+        "memoryRatio": 0.8,
+        "timeRatio": 2.55,
+        "memoryTimeProduct": 2.03
+      },
+      "losslessBucketSlicedQuarterRamS4": {
+        "graphsTested": 6,
+        "solved": 5,
+        "agreedWithRef": 6,
+        "memoryMiB": 5.3,
+        "msPerGraph": 788.79,
+        "memoryRatio": 0.4,
+        "timeRatio": 9.47,
+        "memoryTimeProduct": 3.82
+      },
+      "noL1TableGpuRegisterMode": {
+        "msPerGraph": 1042.67,
+        "computeSlowdownVsRefX": 12.51
+      }
+    },
+    "solveDistribution": {
+      "difficulty1BrowserAdmission80Runs": {
+        "meanMs": 96,
+        "p50Ms": 82.34,
+        "p95Ms": 166.7,
+        "maxMs": 251.25,
+        "p95OverMean": 1.74,
+        "meanAttempts": 1.16
+      },
+      "difficulty4WorkshareTarget30Runs": {
+        "meanMs": 200.07,
+        "p50Ms": 83.38,
+        "p95Ms": 664.77,
+        "p95OverMean": 3.32,
+        "meanAttempts": 2.4
+      }
+    },
+    "statelessVerifier0Ram": {
+      "validFullKeccakAndTreeNs": 3050.9,
+      "validPerCorePerSec": 327776,
+      "fakeCanonicalOrderedEarlyLeafRejectNs": 930.9,
+      "fakeCanonicalPerCorePerSec": 1074262,
+      "random27ByteJunkOrderRejectNs": 19.8,
+      "randomJunkPerCorePerSec": 50519773,
+      "solveToVerifyAsymmetryValid": 31468
+    },
+    "sharedVectors": [
+      {
+        "name": "valid_difficulty_1",
+        "difficulty": 1,
+        "headerHashHex": "07bdadde5a5aa5a508b2f43a997cb308a85a21de3802d770f8fdadf7c202a04d",
+        "targetHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "packedProof27Hex": "02000000000000003bb0208988c42f142308ab291ce735c8ad07f8",
+        "attemptNonce": 2,
+        "leaves": [
+          45115,
+          69924,
+          48914,
+          266634,
+          170672,
+          249400,
+          225805,
+          507965
+        ],
+        "expectedWorkHashHex": "76c98e834422d955a3f48589be0daeac191915735f431bd09359f689a215eb3d"
+      },
+      {
+        "name": "valid_difficulty_4",
+        "difficulty": 4,
+        "attemptsTaken": 1,
+        "headerHashHex": "3fb9adde5a5aa5a51064e97532f9661150b542bc7104aee1f0fb5bef8505409b",
+        "targetHex": "3fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "packedProof27Hex": "0000000000000000ccb2a24b7b94bab492bf573d4e40ee9dd434a6",
+        "attemptNonce": 0,
+        "leaves": [
+          176844,
+          485748,
+          191057,
+          510298,
+          251259,
+          295068,
+          337787,
+          340390
+        ],
+        "expectedWorkHashHex": "3d807b01db57c217b0a701022e3f46c84f3deeaa0d19481e02ee87530fdc3097"
+      }
+    ]
+  },
+  "openSslNativeScryptBaseline": {
+    "implementation": "Node.js node:crypto OpenSSL C scryptSync (N=1024, r=1, p=1)",
+    "singleHashUs": 151.98,
+    "singleVerifyNs": 151978,
+    "verifiesPerCorePerSec": 6580,
+    "expected1024HashesMeanMs": 155.63
+  },
+  "nodeJsStatelessVerifier0Ram": {
+    "validFullKeccakAndTreeUs": 269.33,
+    "validPerCorePerSec": 3713,
+    "fakeCanonicalOrderedEarlyLeafRejectUs": 114.3,
+    "fakeCanonicalPerCorePerSec": 8749,
+    "random27ByteJunkOrderRejectUs": 0.687,
+    "randomJunkPerCorePerSec": 1455704
+  },
+  "chromiumWebWorkerWasm": {
+    "note": "Measured on single dedicated Web Worker thread on host desktop CPU (real Android/iOS Safari device testing required separately; CDP main-thread throttling does not throttle dedicated Workers).",
+    "arxtreeDifficulty1BrowserGate60Runs": {
+      "coldInitAndAllocMs": 0.6,
+      "memoryMiB": 13.25,
+      "singleGraphMeanMs": 97.65,
+      "samples": 60,
+      "meanMs": 112.3,
+      "p50Ms": 97.6,
+      "p95Ms": 196.9,
+      "maxMs": 295.3,
+      "p95OverMeanRatio": 1.75,
+      "wasmOverNativeRustSingleGraphRatio": 1.17,
+      "wasmOverNativeRustSolveRatio": 1.17
+    },
+    "arxtreeDifficulty4TargetShare25Runs": {
+      "samples": 25,
+      "meanMs": 312.56,
+      "p50Ms": 195.7,
+      "p95Ms": 1076.2,
+      "maxMs": 1276.3,
+      "p95OverMeanRatio": 3.44
+    },
+    "scrypt1024Hashes60Runs": {
+      "samples": 60,
+      "meanMs": 349.74,
+      "p50Ms": 222.5,
+      "p95Ms": 1036.1,
+      "maxMs": 1418,
+      "p95OverMeanRatio": 2.96,
+      "wasmOverOpenSslNativeRatio": 2.25
+    }
+  },
+  "executedEvmBytecodeVerification": {
+    "note": "Measured by executing assembled 256-bit EVM runtime bytecode (bench/evm-vm.mjs) on 164-byte ABI calldata against sharedVectors; solc is not installed on this host, so solc optimizer output may vary ~10-25%.",
+    "runtimeBytecodeBytes": 3075,
+    "abiCalldataBytes": 164,
+    "eip2028CalldataGas": 1736,
+    "validProofExecutionGas": 224399,
+    "validProofEvmInstructionsExecuted": 65823,
+    "validProofEvmMemoryBytes": 1216,
+    "validProofStandaloneTxTotalGas": 247135,
+    "earlyRejectTargetMissExecutionGas": 2288,
+    "earlyRejectNonCanonicalOrderExecutionGas": 1233,
+    "earlyRejectTamperedProofLeaf01ExecutionGas": 222917
+  }
+}

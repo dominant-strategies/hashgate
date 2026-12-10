@@ -1,44 +1,83 @@
-# Counterflare (v1)
+# Counterflare
 
-**Open-source HTTP `402` self-selecting proof-of-work gate, priority FIFO Waiting Room with Hardware Pass Express bypass, first-party form verifier, and paid-API reverse proxy (Apache-2.0).**
+**Open-source HTTP `402` proof-of-work gate, priority FIFO Waiting Room with Hardware Pass Express bypass, first-party form verifier, and paid-API reverse proxy (Apache-2.0).**
 
-Counterflare v1 gives every unauthenticated arrival the same HTTP `402` `accepts` menu—no IP guessing, no CAPTCHAs, and zero phone lockouts:
-1. **Standard Browser Lane (`lane: "standard"`):** Fixed `1,024` H `quai/scrypt-v1` WASM proof (`3.1 KB` solver, `<24 KB` HTML) on a live Quai StratumX block header → mints a paced `x402_access` session. Unpaid floods allocate **0 bytes** of server RAM (stateless HMAC offers) and isolate strictly to the caller's `/24` subnet within a `4×` cap. During genuine origin surges, overflow browsers enter a **priority FIFO Waiting Room** rather than freezing mobile phones on harder puzzles.
-2. **Express Hardware Pass Lane (`lane: "express"`):** Share-grade `quai/scrypt-v1` / `quai/sha256d-v1` work solved via a `$99` desk miner or opt-in, explicitly paired local bridge (`npx counterflare miner` on `http://127.0.0.1:8402` with terminal `pairingToken`, no wildcard CORS, Chrome Local Network Access support, and a global compute budget) → **skips the Waiting Room and session pacing**, submits qualifying shares live to Quai StratumX, and scales dynamically via EIP-1559 utilization so ASICs bid against ASICs, never against phones.
-3. **Express Local-HMAC Voucher Simulation Lane (`scheme: "channel"`, `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`):** Single-process local-HMAC voucher simulation (`settlementMode: "local-hmac-simulation"`, `onChainFunded: false`) with atomic slot acquisition before settlement for testing pricing and replay; funded on-chain `QUAI` / `Qi` escrow and redemption is **Roadmap**.
+Counterflare protects websites and APIs without CAPTCHAs, IP blocklists, or handing TLS termination and DNS over to a central proxy vendor. Every unauthenticated request receives the same stateless HTTP `402` `accepts` menu (`0 B` server RAM per unpaid arrival) and self-selects how to clear admission:
+
+1. **Standard Browser Lane (`lane: "standard"`):** Fixed `1,024` H `quai/scrypt-v1` WASM proof (`3.1 KB` solver, `<24 KB` HTML) on a live Quai StratumX block header → mints a paced `x402_access` session. Unpaid floods stay isolated to the caller's `/24` subnet within a `4×` cap; during genuine origin surges, overflow browsers enter a **priority FIFO Waiting Room** rather than freezing mobile phones on escalated puzzles.
+2. **Express Hardware Pass Lane (`lane: "express"`):** Share-grade `quai/scrypt-v1` / `quai/sha256d-v1` work solved via a desk miner or opt-in, explicitly paired local bridge (`npx counterflare miner` on `127.0.0.1:8402` with terminal `pairingToken`) → **skips the Waiting Room and session pacing**, submits qualifying shares live to Quai StratumX (`payTo` Cyprus-1 wallet), and scales dynamically via EIP-1559 utilization so ASICs bid against ASICs, never against phones.
+3. **Express Local-HMAC Voucher Simulation Lane (`scheme: "channel"`, `network: "local-hmac"`):** Single-process `QUAI-LOCAL-VOUCHER` simulation (`settlementMode: "local-hmac-simulation"`, `onChainFunded: false`) with atomic slot acquisition before settlement for testing pricing and replay; funded on-chain `QUAI` / `Qi` escrow is on the roadmap.
 
 ---
 
-## Implementation Status (v1 Built vs. Roadmap)
+## Repository Structure
 
-| Module / Capability | Status | What Ships in v1 vs. Scope Notes |
-|---|---|---|
-| **Stateless HTTP `402` Gate & `<24 KB` Interstitial** | **Built (v1)** | Node.js (`src/server.mjs`) & Go (`internal/proxy`), `0 B` server RAM per unpaid `402` (HMAC offer tokens), `3,104 B` WASM solver, OpenGraph `<meta>` preservation on `402` HTML, and iOS Lockdown Mode / no-WASM delayed-ticket fallback (`/__counterflare/no-wasm`). |
-| **Atomic 3-Pool Capacity & Verified App Sessions** | **Built (v1)** | Origin slots are acquired atomically *before* proof/voucher settlement and held through forwarding across 3 separate pools (`standard`, `express`, and `trusted`). App-session priority requires an HMAC-verified `appSessionCookie` (`appSessionSecret` &ge; 32 bytes checking `sub`, `aud`, `exp`) or trusted upstream `X-Counterflare-Verified-Session`. |
-| **Priority FIFO Waiting Room + Express Cut-the-Line** | **Built (v1)** | Server-enforced `x402_queue` ticket TTL (`iat`/`exp`), one-time admission (`jti` replay set + cookie clear + strict `seq === servingCursor`), abandoned head-of-line eviction, `Permissions-Policy: local-network-access=(self)`, and opt-in paired `127.0.0.1:8402` Hardware Pass bypass UI. |
-| **Local Hardware Pass Bridge (`npx counterflare miner`)** | **Built (v1)** | Opt-in `http://127.0.0.1:8402` daemon (`src/miner-bridge.mjs`): no wildcard CORS, requires explicit HTTPS/loopback origin pairing via terminal `pairingToken` (`POST /pair`) or `--allow-origin`, single-flight lock, and global compute budget (`maxGlobalHashesPerMin` / `maxGlobalSolvesPerMin`). |
-| **Live Quai StratumX Client & Cyprus-1 Keygen** | **Built (v1)** | Full TCP `mining.subscribe` / `authorize` / `set_difficulty` / `set_target` / `notify` / `submit` in both Node and Go, plus spendable `secp256k1` + `Keccak-256` Cyprus-1 keypair persistence (`.counterflare-wallet.json`, `0600`). |
-| **Configurable Route Classes & Paid APIs** | **Built (v1)** | `public_static`, `interactive_app` (HTML + SPA JSON routes), and `metered_api` (`/api/*`) + `@counterflare/fetch` SDK + FCrDNS verified search-bot pass-through. |
-| **Form Widget (`<counterflare-verify>`)** | **Built (v1)** | First-party Web Component (`@counterflare/widget`) minting atomic single-use `x402_verify` tokens. |
-| **Post-Gate Pattern Filter (WAF Lite)** | **Built (v1 Lite)** | 5 normalized SQLi, XSS, LFI, RCE, and SSRF rules running strictly *after* `402` admission (lightweight filter, not full Coraza CRS). |
-| **Fast-Lane `channel` Vouchers** | **Built (v1 Local-HMAC Sim)** | Public offers explicitly advertise `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`, `settlementMode: "local-hmac-simulation"`, `onChainFunded: false`. Funded on-chain `BandwidthEscrow` / `Qi` redemption is **Roadmap**. |
-| **Auto-TLS & HTTP/3 (`caddy/`)** | **Built (Caddy v2)** | Standalone `caddy/go.mod` submodule + multi-stage `Dockerfile` (`xcaddy`) with Let's Encrypt TLS 1.3, HTTP/3, and `425` `0-RTT` replay guard. |
-| **Multi-ASN Anycast, 2-Hop Tunnels & Slashable CDN** | **Roadmap** | Architectural specification (`DECENTRALIZED-CLOUDFLARE.md`); not yet deployed. L3/L4 volumetric capacity in v1 depends on your host's upstream network. |
+| Directory | Description |
+|---|---|
+| [`counterflare/`](counterflare/README.md) | **Core Counterflare v1 runtime & SDK suite** — Node.js (`src/server.mjs`, `src/miner-bridge.mjs`) and Go (`cmd/counterflare`, `internal/*`, `issuer/`) reverse proxies, Caddy v2 Auto-TLS module (`caddy/`), Rust/WASM solver (`crates/`), `<3.1 KB` `embedded/solver.wasm` + `<24 KB` `interstitial.html`, CLI (`bin/counterflare.mjs`), and `@counterflare/{fetch,widget,express,next,cloudflare}` packages. |
+| [`counterflare-site/`](counterflare-site/README.md) | **Standalone Counterflare product website & live sandbox** — Multi-page site, live WASM vs. scraper swarm arena, 7-module interactive playground, economics calculator, network schematics, 60-second deploy config generator, and Playwright E2E suite. |
+| [`specs/`](specs/README.md) | **Architecture & protocol specifications** — [Visual Explainer](specs/COUNTERFLARE-VISUAL-EXPLAINER.md) ([PDF](specs/COUNTERFLARE-VISUAL-EXPLAINER.pdf)), [Launch & Multi-ASN Anycast Spec](specs/DECENTRALIZED-CLOUDFLARE.md), [Cloudflare Parity & On-Chain Economics](specs/CLOUDFLARE-PARITY-AND-ONCHAIN.md), [7-Layer Technical Specification](specs/COUNTERFLARE-IEEE-7-LAYER-SPEC.pdf) ([LaTeX](specs/COUNTERFLARE-IEEE-7-LAYER-SPEC.tex)), and Milestone 3–5 decentralized edge scaffolds (`specs/roadmap/`). |
+| [`arxtree-prototype/`](arxtree-prototype/README.md) | **`quai/arxtree-v1` PoW research prototype** — WASM-native Non-Linear ARX Collision Tree (`13.13 MiB` index-only Rust solver achieving `1.17×` Chromium WASM-to-native parity, lossless bucket-slicing memory-time attacker benchmark, `4.6 KB` WASM + Keccak-256 compiler, stateless JS verifier (`~148 ns`), `QuaiArxTreeVerifier.sol`, and 256-bit EVM bytecode VM gas harness). |
 
 ---
 
 ## Quickstart
 
+### 1. Run the Counterflare v1 Gate & Demo Origin
+
 ```sh
+cd counterflare
 npm run build
 npm run demo
 # Protected demo site:   http://127.0.0.1:8788/
 # Loopback admin UI:     http://127.0.0.1:8788/__counterflare/dashboard (Bearer token printed in terminal)
 
-# Optional — run the local Hardware Pass / desk-miner bridge on 127.0.0.1:8402:
+# Optional — run the opt-in paired Hardware Pass / desk-miner bridge on 127.0.0.1:8402:
 node ./bin/counterflare.mjs miner
 ```
 
+### 2. Run the Standalone Product Website & Live Sandbox
+
+```sh
+cd counterflare-site
+npm start
+# Live at http://127.0.0.1:4020 (or pass `-p 8080`)
+```
+
+### 3. Run the Test Suites
+
+```sh
+# Rust solver unit & known-answer tests
+cargo test --manifest-path counterflare/Cargo.toml
+
+# Go proxy & verifier tests
+(cd counterflare && go test ./...)
+
+# Counterflare v1 security, Waiting Room, Hardware Pass & browser E2E suite
+node --test counterflare/test/counterflare.test.mjs
+
+# Website & live sandbox browser E2E suite
+node --test counterflare-site/test/site.test.mjs
+```
+
+---
+
+## Implementation Status (v1 Built vs. Roadmap)
+
+| Module / Capability | Status | Scope Notes |
+|---|---|---|
+| **Stateless HTTP `402` Gate & `<24 KB` Interstitial** | **Built (v1)** | Node.js & Go runtimes, `0 B` server RAM per unpaid `402` (HMAC offers), `3,104 B` WASM solver, OpenGraph `<meta>` preservation, and no-WASM delayed-ticket fallback (`/__counterflare/no-wasm`). |
+| **Atomic 3-Pool Capacity & Verified App Sessions** | **Built (v1)** | Atomic slot acquisition *before* proof/voucher settlement across `standard`, `express`, and `trusted` pools; app-session priority requires HMAC-verified `appSessionCookie` (`sub`, `aud`, `exp`) or trusted upstream assertion. |
+| **Priority FIFO Waiting Room + Express Cut-the-Line** | **Built (v1)** | Server-enforced `x402_queue` ticket TTL (`iat`/`exp`), one-time `jti` admission, strict `seq === servingCursor`, abandoned head-of-line eviction, and paired `127.0.0.1:8402` Hardware Pass bypass. |
+| **Local Hardware Pass Bridge (`npx counterflare miner`)** | **Built (v1)** | Opt-in `127.0.0.1:8402` daemon with explicit `pairingToken` (`POST /pair`), zero wildcard CORS, Chrome Local Network Access headers, single-flight lock, and global compute budget. |
+| **Live Quai StratumX Client & Cyprus-1 Keygen** | **Built (v1)** | TCP `mining.subscribe` / `authorize` / `set_difficulty` / `set_target` / `notify` / `submit` in Node & Go + spendable `secp256k1` Cyprus-1 keygen (`.counterflare-wallet.json`, `0600`). |
+| **Configurable Route Classes, Paid APIs & Form Widget** | **Built (v1)** | `public_static`, `interactive_app`, and `metered_api` (`/api/*`), `@counterflare/fetch`, FCrDNS verified search-bot pass-through, and `<counterflare-verify>` Web Component. |
+| **Post-Gate Pattern Filter (WAF Lite)** | **Built (v1 Lite)** | 5 normalized SQLi, XSS, LFI, RCE, and SSRF rules running strictly *after* `402` admission. |
+| **Auto-TLS & HTTP/3 (`counterflare/caddy/`)** | **Built (Caddy v2)** | Caddy v2 module + multi-stage `Dockerfile` (`xcaddy`) with Let's Encrypt TLS 1.3, HTTP/3, and `425` `0-RTT` replay guard. |
+| **Fast-Lane `channel` Vouchers** | **Built (v1 Local-HMAC Sim)** | Advertises `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`, `onChainFunded: false`; funded on-chain `QUAI` / `Qi` channel escrow is **Roadmap**. |
+| **`quai/arxtree-v1` WASM-Native PoW** | **Research Prototype** | Benchmarked across Rust, WASM, JS, and executed 256-bit EVM bytecode in [`arxtree-prototype/`](arxtree-prototype/README.md). |
+| **Multi-ASN Anycast, 2-Hop Tunnels & Slashable CDN** | **Roadmap** | Specified in [`specs/DECENTRALIZED-CLOUDFLARE.md`](specs/DECENTRALIZED-CLOUDFLARE.md); L3/L4 volumetric capacity in v1 depends on your host's upstream network. |
+
 ## License
 
-Apache-2.0 (`LICENSE`).
+Apache-2.0 ([LICENSE](LICENSE)).

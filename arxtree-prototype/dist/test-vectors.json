@@ -1,0 +1,64 @@
+{
+  "spec": "quai/arxtree-v1",
+  "positiveVectors": [
+    {
+      "name": "valid_difficulty_1",
+      "difficulty": 1,
+      "headerHashHex": "07bdadde5a5aa5a508b2f43a997cb308a85a21de3802d770f8fdadf7c202a04d",
+      "targetHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "packedProof27Hex": "02000000000000003bb0208988c42f142308ab291ce735c8ad07f8",
+      "attemptNonce": 2,
+      "leaves": [
+        45115,
+        69924,
+        48914,
+        266634,
+        170672,
+        249400,
+        225805,
+        507965
+      ],
+      "expectedWorkHashHex": "76c98e834422d955a3f48589be0daeac191915735f431bd09359f689a215eb3d"
+    },
+    {
+      "name": "valid_difficulty_4",
+      "difficulty": 4,
+      "attemptsTaken": 1,
+      "headerHashHex": "3fb9adde5a5aa5a51064e97532f9661150b542bc7104aee1f0fb5bef8505409b",
+      "targetHex": "3fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "packedProof27Hex": "0000000000000000ccb2a24b7b94bab492bf573d4e40ee9dd434a6",
+      "attemptNonce": 0,
+      "leaves": [
+        176844,
+        485748,
+        191057,
+        510298,
+        251259,
+        295068,
+        337787,
+        340390
+      ],
+      "expectedWorkHashHex": "3d807b01db57c217b0a701022e3f46c84f3deeaa0d19481e02ee87530fdc3097"
+    }
+  ],
+  "negativeVectors": [
+    {
+      "name": "tampered_proof_bit",
+      "headerHashHex": "07bdadde5a5aa5a508b2f43a997cb308a85a21de3802d770f8fdadf7c202a04d",
+      "packedProof27Hex": "02000000000000003bb0208988c42f142308ab291ce735c8ad07f9",
+      "targetHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "name": "stricter_target_miss",
+      "headerHashHex": "07bdadde5a5aa5a508b2f43a997cb308a85a21de3802d770f8fdadf7c202a04d",
+      "packedProof27Hex": "02000000000000003bb0208988c42f142308ab291ce735c8ad07f8",
+      "targetHex": "76c98e834422d955a3f48589be0daeac191915735f431bd09359f689a215eb3c"
+    },
+    {
+      "name": "non_canonical_leaf_swap",
+      "headerHashHex": "07bdadde5a5aa5a508b2f43a997cb308a85a21de3802d770f8fdadf7c202a04d",
+      "packedProof27Hex": "02000000000000002411d98185c42f142308ab291ce735c8ad07f8",
+      "targetHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ]
+}

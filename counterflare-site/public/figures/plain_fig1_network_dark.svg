@@ -1,0 +1,312 @@
+<svg id="fig1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 470" style="width:100%;height:auto;font-family:Inter,system-ui,-apple-system,sans-serif;background:#080C15;border-radius:14px;border:1px solid #1E293B;">
+
+    <defs>
+      
+        <linearGradient id="cyl-blue" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3B82F6" />
+          <stop offset="45%" stop-color="#2563EB" />
+          <stop offset="100%" stop-color="#1D4ED8" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="45%" stop-color="#059669" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#8B5CF6" />
+          <stop offset="45%" stop-color="#7C3AED" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="45%" stop-color="#D97706" />
+          <stop offset="100%" stop-color="#B45309" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-slate" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="45%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#1E293B" />
+        </linearGradient>
+        
+        <linearGradient id="cyl-rose" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="45%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#BE123C" />
+        </linearGradient>
+        
+      <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="135%">
+        <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#000000" flood-opacity="0.5" />
+      </filter>
+      <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94A3B8" />
+      </marker>
+      <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB" />
+      </marker>
+      <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+      </marker>
+      <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706" />
+      </marker>
+      <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED" />
+      </marker>
+      <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E11D48" />
+      </marker>
+    
+  <pattern id="cf-dark-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="0.9" fill="rgba(148,163,184,0.14)" />
+  </pattern>
+  <style>
+    @keyframes dashFlow { to { stroke-dashoffset: -28; } }
+    path[stroke-dasharray], line[stroke-dasharray] { animation: dashFlow 1.8s linear infinite; }
+  </style>
+
+    </defs>
+    <rect width="100%" height="100%" fill="url(#cf-dark-dots)" />
+    
+<rect x="330" y="24" width="230" height="310" rx="16" fill="rgba(59,130,246,0.14)" stroke="rgba(96,165,250,0.42)" stroke-dasharray="5,4" stroke-width="1.4" />
+<text x="445" y="45" text-anchor="middle" fill="#93C5FD" font-size="11.5" font-weight="700">STAKED EDGE PoP (NEAREST CITY)</text>
+<rect x="605" y="54" width="250" height="250" rx="16" fill="rgba(139,92,246,0.14)" stroke="rgba(167,139,250,0.42)" stroke-dasharray="5,4" stroke-width="1.4" />
+<text x="730" y="75" text-anchor="middle" fill="#C4B5FD" font-size="11.5" font-weight="700">2-HOP BLINDED PRIVACY BRIDGE</text>
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="52" width="156" height="98" rx="12" fill="#0E1525" stroke="#2563EB" stroke-width="1.8" />
+      <rect x="34" y="61" width="136" height="17" rx="8.5" fill="rgba(59,130,246,0.14)" /><text x="102.0" y="73" text-anchor="middle" fill="#60A5FA" font-size="9.5" font-weight="700">EVERYONE PAYS</text>
+      <text x="102.0" y="93" text-anchor="middle" fill="#F8FAFC" font-size="12.5" font-weight="700">Human Browser</text><text x="102.0" y="109" text-anchor="middle" fill="#94A3B8" font-size="10.5">0.25s auto puzzle</text><text x="102.0" y="123" text-anchor="middle" fill="#94A3B8" font-size="10.5">or Qi/QUAI fast pass</text><text x="102.0" y="137" text-anchor="middle" fill="#94A3B8" font-size="10.5">(Zero install / CAPTCHA)</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <rect x="24" y="184" width="156" height="98" rx="12" fill="#0E1525" stroke="#D97706" stroke-width="1.8" />
+      <rect x="34" y="193" width="136" height="17" rx="8.5" fill="rgba(245,158,11,0.15)" /><text x="102.0" y="205" text-anchor="middle" fill="#FBBF24" font-size="9.5" font-weight="700">MACHINE TRAFFIC</text>
+      <text x="102.0" y="225" text-anchor="middle" fill="#F8FAFC" font-size="12.5" font-weight="700">AI Crawler / API</text><text x="102.0" y="241" text-anchor="middle" fill="#94A3B8" font-size="10.5">Pays per request:</text><text x="102.0" y="255" text-anchor="middle" fill="#94A3B8" font-size="10.5">GPU, $99 Bitaxe,</text><text x="102.0" y="269" text-anchor="middle" fill="#94A3B8" font-size="10.5">or QUAI / Qi</text>
+    </g>
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="255" cy="218" rx="47.84" ry="9.35" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 203 132
+               L 203 214
+               A 52 11 0 0 0 307 214
+               L 307 132
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="255" cy="132" rx="52" ry="11"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="255" cy="132" rx="47" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 203 173.0 A 52 11 0 0 0 307 173.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="293.0" cy="169.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="255" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Internet BGP</text><text x="255" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Glue IPs +</text><text x="255" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Anycast Router</text>
+    </g>
+    
+        <rect x="195.0" y="108.0" width="120.0" height="18" rx="9"
+              fill="#131C2E" stroke="#64748B" stroke-width="1.2" />
+        <text x="255" y="120.5" text-anchor="middle" fill="#CBD5E1"
+              font-size="9.8" font-weight="700">No Master Server</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="146" rx="79.12" ry="10.2" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 359 76
+               L 359 142
+               A 86 12 0 0 0 531 142
+               L 531 76
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="76" rx="86" ry="12"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="76" rx="81" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 109.0 A 86 12 0 0 0 531 109.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="105.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="105" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Port-53 DNS Node</text><text x="445" y="121" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Pre-signed DNSSEC</text><text x="445" y="135" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">answers from RAM</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="246" rx="79.12" ry="10.2" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 359 168
+               L 359 242
+               A 86 12 0 0 0 531 242
+               L 531 168
+               Z"
+            fill="url(#cyl-blue)" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="168" rx="86" ry="12"
+               fill="#60A5FA" stroke="#1E3A8A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="168" rx="81" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 192.7 A 86 12 0 0 0 531 192.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="188.7" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 359 217.3 A 86 12 0 0 0 531 217.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="213.3" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="197" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Edge Gate &amp; Cache</text><text x="445" y="213" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">402 Verify + Souin CDN</text><text x="445" y="227" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">+ Coraza Firewall</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="445" cy="324" rx="79.12" ry="9.35" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 359 266
+               L 359 320
+               A 86 11 0 0 0 531 320
+               L 531 266
+               Z"
+            fill="url(#cyl-slate)" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="445" cy="266" rx="86" ry="11"
+               fill="#64748B" stroke="#0F172A" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="445" cy="266" rx="81" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 359 293.0 A 86 11 0 0 0 531 293.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="517.0" cy="289.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="445" y="295" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Local Grant Store</text><text x="445" y="311" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Spent proofs &amp; quotas</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="672" cy="244" rx="49.68" ry="9.35" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 618 132
+               L 618 240
+               A 54 11 0 0 0 726 240
+               L 726 132
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="672" cy="132" rx="54" ry="11"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="672" cy="132" rx="49" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 618 186.0 A 54 11 0 0 0 726 186.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="712.0" cy="182.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="672" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hop 2 Relay</text><text x="672" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Knows domain</text><text x="672" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">No origin IP</text><text x="672" y="205" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(ASN B)</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="792" cy="244" rx="49.68" ry="9.35" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 738 132
+               L 738 240
+               A 54 11 0 0 0 846 240
+               L 846 132
+               Z"
+            fill="url(#cyl-violet)" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="792" cy="132" rx="54" ry="11"
+               fill="#A78BFA" stroke="#4C1D95" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="792" cy="132" rx="49" ry="7.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 738 186.0 A 54 11 0 0 0 846 186.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="832.0" cy="182.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="792" y="161" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hop 1 Guard</text><text x="792" y="177" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Sees origin IP</text><text x="792" y="191" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">No domain</text><text x="792" y="205" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">(ASN C / VPN)</text>
+    </g>
+    
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="972" cy="256" rx="75.44" ry="11.049999999999999" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 890 116
+               L 890 252
+               A 82 13 0 0 0 1054 252
+               L 1054 116
+               Z"
+            fill="url(#cyl-emerald)" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="972" cy="116" rx="82" ry="13"
+               fill="#34D399" stroke="#064E3B" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="972" cy="116" rx="77" ry="9.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 890 161.3 A 82 13 0 0 0 1054 161.3" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1040.0" cy="157.3" r="2.3" fill="rgba(255,255,255,0.8)" /><path d="M 890 206.7 A 82 13 0 0 0 1054 206.7" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="1040.0" cy="202.7" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="972" y="145" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Hidden Origin</text><text x="972" y="161" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Public ports CLOSED</text><text x="972" y="175" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Holds SSL &amp; DNS</text><text x="972" y="189" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">keys offline</text><text x="972" y="203" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Outbound tunnel only</text>
+    </g>
+    
+        <rect x="912.0" y="90.0" width="120.0" height="18" rx="9"
+              fill="rgba(16,185,129,0.15)" stroke="#059669" stroke-width="1.2" />
+        <text x="972" y="102.5" text-anchor="middle" fill="#34D399"
+              font-size="9.8" font-weight="700">Your Real Server</text>
+        
+    
+
+    <g filter="url(#soft-shadow)">
+      <!-- Ground shadow ellipse -->
+      <ellipse cx="575" cy="452" rx="182.16" ry="10.2" fill="rgba(0,0,0,0.40)" />
+      <!-- Cylinder body -->
+      <path d="M 377 376
+               L 377 448
+               A 198 12 0 0 0 773 448
+               L 773 376
+               Z"
+            fill="url(#cyl-amber)" stroke="#78350F" stroke-width="1.5" />
+      <!-- Top cap ellipse -->
+      <ellipse cx="575" cy="376" rx="198" ry="12"
+               fill="#FBBF24" stroke="#78350F" stroke-width="1.5" />
+      <!-- Inner top highlight -->
+      <ellipse cx="575" cy="376" rx="193" ry="8.5"
+               fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="1" />
+      <path d="M 377 412.0 A 198 12 0 0 0 773 412.0" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="1.3" /><circle cx="759.0" cy="408.0" r="2.3" fill="rgba(255,255,255,0.8)" />
+      <text x="575" y="405" text-anchor="middle" fill="#FFFFFF" font-size="12.5" font-weight="700">Quai Cyprus-1 Blockchain (Background Only)</text><text x="575" y="421" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Config version hashes  •  Live mining block templates</text><text x="575" y="435" text-anchor="middle" fill="rgba(255,255,255,0.92)" font-size="10.5" font-weight="500">Operator QUAI stake  •  Hourly Bandwidth Escrow</text>
+    </g>
+    
+    
+<path d="M 180 102 C 198 102, 196 152, 203 160" fill="none" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-blue)" />
+<path d="M 180 232 C 198 232, 196 190, 203 182" fill="none" stroke="#D97706" stroke-width="2.2" marker-end="url(#arrow-amber)" />
+<line x1="307" y1="156" x2="355" y2="112" stroke="#2563EB" stroke-width="2.0" marker-end="url(#arrow-blue)" />
+<line x1="307" y1="184" x2="355" y2="202" stroke="#2563EB" stroke-width="2.4" marker-end="url(#arrow-blue)" />
+<line x1="445" y1="242" x2="445" y2="254" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow-slate)" />
+<line x1="531" y1="202" x2="614" y2="188" stroke="#7C3AED" stroke-width="2.3" marker-end="url(#arrow-violet)" />
+
+    <rect x="535.5" y="158.0" width="75.0" height="19" rx="9.5"
+          fill="#0E1525" stroke="#7C3AED" stroke-width="1.1" />
+    <text x="573" y="171.0" text-anchor="middle" fill="#A78BFA"
+          font-size="9.8" font-weight="600">Cache miss</text>
+    
+<line x1="726" y1="186" x2="736" y2="186" stroke="#7C3AED" stroke-width="2.3" marker-end="url(#arrow-violet)" />
+<line x1="890" y1="186" x2="848" y2="186" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-emerald)" />
+
+    <rect x="818.5" y="266.0" width="187.1" height="19" rx="9.5"
+          fill="#0E1525" stroke="#059669" stroke-width="1.1" />
+    <text x="912" y="279.0" text-anchor="middle" fill="#34D399"
+          font-size="9.8" font-weight="600">Dials OUT only (0 open ports)</text>
+    
+<path d="M 445 325 L 445 368" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+
+    <rect x="227.8" y="345.0" width="234.3" height="19" rx="9.5"
+          fill="#0E1525" stroke="#D97706" stroke-width="1.1" />
+    <text x="345" y="358.0" text-anchor="middle" fill="#FBBF24"
+          font-size="9.8" font-weight="600">Async jobs &amp; config watch (0 ms wait)</text>
+    
+<path d="M 972 256 C 972 395, 835 412, 777 412" fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+
+    <rect x="800.3" y="362.0" width="169.4" height="19" rx="9.5"
+          fill="#0E1525" stroke="#D97706" stroke-width="1.1" />
+    <text x="885" y="375.0" text-anchor="middle" fill="#FBBF24"
+          font-size="9.8" font-weight="600">Tunneled vouchers &amp; hashes</text>
+    
+</svg>

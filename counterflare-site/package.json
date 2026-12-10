@@ -1,0 +1,14 @@
+{
+  "name": "counterflare-site",
+  "version": "0.1.0",
+  "description": "Standalone product website, live 1-7 HTTP 402 WASM playground, cost & operator earnings calculator, config wizard, and documentation for Counterflare.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node ./src/server.mjs",
+    "test": "node --test ./test/site.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

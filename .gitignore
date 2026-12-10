@@ -1,8 +1,12 @@
 node_modules/
 target/
 .local/
+__pycache__/
+*.pyc
 *.log
 *.pid
 .DS_Store
+.env
+.env.*
 .counterflare-wallet.json
 *.wallet.json
