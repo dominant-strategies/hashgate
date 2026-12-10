@@ -1,0 +1,22 @@
+{
+  "name": "counterflare",
+  "version": "0.1.0",
+  "description": "Open-source Cloudflare replacement powered by HTTP 402 proof-of-work and Quai fast-lanes: Turnstile, Bot Management, API Shield, WAF, Rate Limiting, Auto-TLS, and Waiting Room.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "counterflare": "./bin/counterflare.mjs"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "demo": "node ./bin/counterflare.mjs demo",
+    "start": "node ./bin/counterflare.mjs run",
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

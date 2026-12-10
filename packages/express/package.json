@@ -1,0 +1,9 @@
+{
+  "name": "@counterflare/express",
+  "version": "0.1.0",
+  "description": "Express / Node HTTP middleware for Counterflare (Tools 1-7 in-process).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": { ".": "./index.mjs" }
+}
