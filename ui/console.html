@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Counterflare Console</title>
+  <style>
+/*INLINE:console.css*/
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Console navigation">
+      <button class="acct" id="acct-btn" type="button" aria-label="Node switcher">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#07130F"/><rect x="14" y="4" width="4" height="4" rx="0.6" fill="#25D488"/><rect x="9" y="9" width="4" height="4" rx="0.6" fill="#F45CA5"/><rect x="19" y="9" width="4" height="4" rx="0.6" fill="#3EE79B"/><rect x="4" y="14" width="4" height="4" rx="0.6" fill="#E84992"/><rect x="14" y="14" width="4" height="4" rx="0.6" fill="#FFFFFF"/><rect x="24" y="14" width="4" height="4" rx="0.6" fill="#4E8DFF"/><rect x="9" y="19" width="4" height="4" rx="0.6" fill="#B56BFF"/><rect x="19" y="19" width="4" height="4" rx="0.6" fill="#6E85FF"/><rect x="14" y="24" width="4" height="4" rx="0.6" fill="#25D488"/></svg>
+        <span class="acct-text"><span class="acct-name">Counterflare</span><span class="acct-sub" id="acct-sub">Connecting…</span></span>
+        <svg class="i chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
+      </button>
+      <button class="qsearch" id="qsearch" type="button">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>Quick search…</span><span class="kbd" id="kbd-hint">Ctrl K</span>
+      </button>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot" id="side-foot">Version <b>—</b></div>
+    </aside>
+    <div class="nav-scrim" id="nav-scrim"></div>
+    <button class="collapse-btn" id="collapse-btn" type="button" aria-label="Collapse sidebar">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <div class="main">
+      <header class="topbar">
+        <button class="tb-btn icon menu-btn" id="menu-btn" type="button" aria-label="Open navigation">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="crumbs" id="crumbs"></div>
+        <span class="live hide-sm" id="live"><span class="dot"></span><span>Connecting</span></span>
+        <button class="pill mode-pill hide-sm" id="mode-pill" type="button" title="Gate enforcement">—</button>
+        <a class="tb-btn hide-sm" href="/" target="_blank" rel="noopener" title="Open protected site">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Site
+        </a>
+        <a class="tb-btn hide-sm" href="https://github.com/0xalank/antiflare#readme" target="_blank" rel="noopener noreferrer">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H19"/></svg>Docs
+        </a>
+        <button class="tb-btn icon" id="bell" type="button" aria-label="Security alerts">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="count" id="bell-count" hidden>0</span>
+        </button>
+        <button class="tb-btn icon" id="theme-btn" type="button" aria-label="Toggle dark mode"></button>
+        <button class="tb-btn icon hide-sm" id="fs-btn" type="button" aria-label="Toggle full screen">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+        <button class="avatar" id="avatar" type="button" aria-label="Admin access">?</button>
+      </header>
+      <main class="view" id="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <script>
+/*INLINE:console.js*/
+  </script>
+</body>
+</html>

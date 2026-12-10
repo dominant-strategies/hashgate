@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import http from "node:http";
 import net from "node:net";
 import dns from "node:dns/promises";
@@ -5,6 +6,7 @@ import { createECDH, createHash, createHmac, randomBytes, scryptSync, timingSafe
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createTelemetry, isPrivateAddress } from "./telemetry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const embeddedDir = existsSync(path.join(here, "interstitial.html")) ? here : path.resolve(here, "..", "embedded");
@@ -214,12 +216,12 @@ export function verifyWorkProof(profile, network, amountStr, work, sol) {
   return { score, fingerprint: fp };
 }
 
-const WAF_RULES = [
-  { id: "OWASP-942100-SQLI", re: /(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|--\s|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))/i },
-  { id: "OWASP-941100-XSS", re: /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)/i },
-  { id: "OWASP-930100-LFI", re: /(\.\.\/\.\.\/|\/etc\/passwd\b|\/proc\/self\/environ\b|\.\.\\\.\.\\)/i },
-  { id: "OWASP-932100-RCE", re: /(;\s*(cat|curl|wget|bash|sh|nc)\s|\$\(\s*(whoami|id|uname)\b)/i },
-  { id: "OWASP-934100-SSRF", re: /(169\.254\.169\.254|metadata\.google\.internal)/i },
+export const WAF_RULES = [
+  { id: "OWASP-942100-SQLI", category: "SQL injection", description: "UNION SELECT, tautologies, stacked DROP TABLE and time-based SLEEP() probes", re: /(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|--\s|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))/i },
+  { id: "OWASP-941100-XSS", category: "Cross-site scripting", description: "<script> tags, javascript: URLs and inline on* event handlers", re: /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)/i },
+  { id: "OWASP-930100-LFI", category: "Path traversal / LFI", description: "../../ traversal, /etc/passwd and /proc/self/environ reads", re: /(\.\.\/\.\.\/|\/etc\/passwd\b|\/proc\/self\/environ\b|\.\.\\\.\.\\)/i },
+  { id: "OWASP-932100-RCE", category: "Command injection", description: "Shell chaining into cat/curl/wget/bash/nc and $(whoami)-style substitution", re: /(;\s*(cat|curl|wget|bash|sh|nc)\s|\$\(\s*(whoami|id|uname)\b)/i },
+  { id: "OWASP-934100-SSRF", category: "SSRF", description: "Cloud metadata endpoints (169.254.169.254, metadata.google.internal)", re: /(169\.254\.169\.254|metadata\.google\.internal)/i },
 ];
 
 function normalizeForWaf(input) {
@@ -247,9 +249,10 @@ function normalizeForWaf(input) {
   return s;
 }
 
-export function inspectWaf(rawUrl, userAgent, bodyText = "") {
+export function inspectWaf(rawUrl, userAgent, bodyText = "", disabledRules = null) {
   const combined = `${rawUrl} ${normalizeForWaf(rawUrl)} ${normalizeForWaf(userAgent)} ${normalizeForWaf(bodyText)}`;
   for (const rule of WAF_RULES) {
+    if (disabledRules?.has(rule.id)) continue;
     if (rule.re.test(combined)) return { blocked: true, ruleId: rule.id };
   }
   return { blocked: false, ruleId: "" };
@@ -346,6 +349,107 @@ function clientIpPrefix(req, trustProxyHeaders) {
   return `${v6 || "local"}/64`;
 }
 
+export const COUNTERFLARE_VERSION = "0.1.0";
+
+function ipv4ToInt(ip) {
+  const m = String(ip ?? "").match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((n) => n > 255)) return null;
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+// IP access rule targets: a single IPv4/IPv6 address, an IPv4 CIDR (/8../32), or an ISO country code.
+export function parseAccessRuleTarget(raw) {
+  const t = String(raw ?? "").trim();
+  if (/^[A-Za-z]{2}$/.test(t)) return { kind: "country", value: t.toUpperCase(), label: t.toUpperCase() };
+  const cidr = t.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
+  if (cidr) {
+    const base = ipv4ToInt(cidr[1]);
+    const bits = Number(cidr[2]);
+    if (base === null || bits < 8 || bits > 32) return null;
+    const mask = bits === 32 ? 0xffffffff : (~((1 << (32 - bits)) - 1)) >>> 0;
+    const net = (base & mask) >>> 0;
+    const label = `${[net >>> 24, (net >>> 16) & 255, (net >>> 8) & 255, net & 255].join(".")}/${bits}`;
+    return { kind: "cidr", net, mask, label };
+  }
+  if (ipv4ToInt(t) !== null) return { kind: "ip", value: t, label: t };
+  if (/^[0-9a-fA-F:]{2,39}$/.test(t) && t.includes(":")) return { kind: "ip", value: t.toLowerCase(), label: t.toLowerCase() };
+  return null;
+}
+
+function accessRuleMatches(rule, ip, country) {
+  if (rule.kind === "country") return country === rule.value;
+  if (rule.kind === "ip") return ip.toLowerCase() === rule.value;
+  if (rule.kind === "cidr") {
+    const n = ipv4ToInt(ip);
+    return n !== null && ((n & rule.mask) >>> 0) === rule.net;
+  }
+  return false;
+}
+
+const GEO_COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "cloudfront-viewer-country", "x-country-code", "x-geo-country"];
+const GEO_LAT_HEADERS = ["x-vercel-ip-latitude", "cf-iplatitude", "cloudfront-viewer-latitude", "x-geo-latitude"];
+const GEO_LON_HEADERS = ["x-vercel-ip-longitude", "cf-iplongitude", "cloudfront-viewer-longitude", "x-geo-longitude"];
+const GEO_CITY_HEADERS = ["x-vercel-ip-city", "cf-ipcity", "cloudfront-viewer-city", "x-geo-city"];
+
+function firstHeader(headers, names) {
+  for (const n of names) {
+    const v = headers[n];
+    if (v !== undefined && v !== "") return String(Array.isArray(v) ? v[0] : v).trim();
+  }
+  return "";
+}
+
+// Visitor geography comes only from trusted edge headers (or an operator-supplied geoLookup);
+// untrusted direct traffic is labelled LAN (private/loopback) or ZZ (unknown).
+function resolveGeo(req, ip, trusted, geoLookup) {
+  let country = "";
+  let lat = NaN;
+  let lon = NaN;
+  let city = "";
+  if (trusted) {
+    country = firstHeader(req.headers, GEO_COUNTRY_HEADERS).toUpperCase();
+    lat = parseFloat(firstHeader(req.headers, GEO_LAT_HEADERS));
+    lon = parseFloat(firstHeader(req.headers, GEO_LON_HEADERS));
+    city = firstHeader(req.headers, GEO_CITY_HEADERS);
+    try {
+      city = decodeURIComponent(city);
+    } catch {}
+  }
+  if (!country && typeof geoLookup === "function") {
+    try {
+      const g = geoLookup(ip) ?? {};
+      country = String(g.country ?? "").toUpperCase();
+      if (Number.isFinite(g.lat)) lat = g.lat;
+      if (Number.isFinite(g.lon)) lon = g.lon;
+      if (g.city) city = String(g.city);
+    } catch {}
+  }
+  if (!/^([A-Z]{2})$/.test(country) || country === "XX") country = "";
+  if (!country) country = isPrivateAddress(ip) ? "LAN" : "ZZ";
+  if (!(Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180)) {
+    lat = NaN;
+    lon = NaN;
+  }
+  return { country, lat, lon, city: city.replace(/[^\p{L}\p{N} .,'()-]/gu, "").slice(0, 60) };
+}
+
+// "lat,lon[,label]" e.g. "50.11,8.68,Frankfurt"
+export function parseLocationString(raw) {
+  if (!raw) return null;
+  const [lat, lon, ...rest] = String(raw).split(",");
+  return sanitizeLocation({ lat: Number(lat), lon: Number(lon), label: rest.join(",").trim() });
+}
+
+function sanitizeLocation(loc) {
+  if (!loc || typeof loc !== "object") return null;
+  const lat = Number(loc.lat);
+  const lon = Number(loc.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon, label: String(loc.label ?? "").replace(/[^\p{L}\p{N} .,'()/-]/gu, "").slice(0, 60) };
+}
+
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -392,6 +496,20 @@ async function readBodyLimited(req, maxBytes) {
       throw new PayloadTooLargeError();
     }
     chunks.push(buf);
+  }
+  if (total === 0 && req.readableEnded) {
+    const preParsed = Object.getOwnPropertyDescriptor(req, "body")?.value;
+    if (preParsed !== undefined && preParsed !== null) {
+      const buf = Buffer.isBuffer(preParsed)
+        ? preParsed
+        : typeof preParsed === "string"
+          ? Buffer.from(preParsed, "utf8")
+          : Buffer.from(JSON.stringify(preParsed), "utf8");
+      if (buf.byteLength > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
+      return buf;
+    }
   }
   return Buffer.concat(chunks, total);
 }
@@ -513,57 +631,272 @@ function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOf
 
 const DASHBOARD_HTML = readFileSync(path.join(embeddedDir, "dashboard.html"), "utf8");
 
-const DEMO_ORIGIN_HTML = `<!doctype html>
+// Built-in origin served when no --origin / custom handler is configured (`counterflare demo`).
+// Rendered per request so it can show the path, admission lane and proof size the gate just used.
+// The E2E test relies on #unlocked-badge, #submit-form, #form-out, #call-api and #api-out (raw JSON).
+function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmount = "", sessionTtlSec = 600, version = "" } = {}) {
+  const e = (v) => escapeHtml(String(v ?? ""));
+  const amount = Number(baseAmount) || 0;
+  const amountText = amount ? amount.toLocaleString("en-US") : "a few thousand";
+  const laneText = { session: "your session", standard: "a fresh proof", express: "the express lane", trusted: "a trusted session", observe: "observe mode", adaptive: "the adaptive free tier", allowlisted: "an allow rule", bypass: "a bypass rule", crawler: "a verified crawler pass" }[lane] ?? (lane || "your session");
+  const ttlMin = Math.max(1, Math.round(Number(sessionTtlSec) / 60));
+  return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Unlocked · Counterflare Demo Origin</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>Demo origin · Counterflare</title>
   <style>
-    :root { --bg: #fff; --surface: #f7f8fa; --line: #e2e8f0; --ink: #0f172a; --muted: #64748b; --green: #059669; --green-soft: #ecfdf5; --blue: #2563eb; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #090d16; --surface: #111827; --line: #1f2937; --ink: #f8fafc; --muted: #94a3b8; --green: #34d399; --green-soft: #064e3b; --blue: #60a5fa; } }
+    :root {
+      --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --bg: #fbfbfa; --panel: #fff; --panel-2: #f6f5f4; --line: #e8e6e3; --line-2: #d9d5d1;
+      --ink: #1c1917; --ink-2: #3f3a36; --muted: #74706b; --faint: #a29d97;
+      --ok: #0aac23; --ok-ink: #067a18; --ok-bg: #ecf9ee; --warn-ink: #8a5300; --warn-bg: #fff8e6; --bad-ink: #b42324; --bad-bg: #fdeeee;
+      --accent: #9a5f38; --focus: #2563eb; --shadow: 0 1px 2px rgba(28, 25, 23, .06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121110; --panel: #1a1917; --panel-2: #201e1c; --line: #2c2926; --line-2: #3a3632;
+        --ink: #f2efec; --ink-2: #d5d0cb; --muted: #a19b95; --faint: #75706a;
+        --ok: #22c55e; --ok-ink: #4ade80; --ok-bg: #13261a; --warn-ink: #f1c46b; --warn-bg: #2a2111; --bad-ink: #ff8a8a; --bad-bg: #2d1718;
+        --accent: #c98d5f; --focus: #6ea0ff; --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+      }
+    }
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 24px; background: var(--bg); color: var(--ink); line-height: 1.58; }
-    .card { padding: 22px 24px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 16px; }
-    .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--green-soft); color: var(--green); }
-    h1 { margin: 10px 0 8px; font-size: 23px; letter-spacing: -0.02em; }
-    h2 { margin: 0 0 8px; font-size: 16px; }
-    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
-    button, a.btn { cursor: pointer; display: inline-block; text-decoration: none; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font: 600 13px inherit; margin-right: 8px; }
-    a.btn.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
-    pre { margin: 12px 0 0; padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+    body { margin: 0; font: 14px/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; }
+    code { font: 12.5px var(--mono); }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+    header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+    header .wrap { display: flex; align-items: center; gap: 12px; height: 58px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; }
+    .brand svg { width: 28px; height: 28px; border-radius: 7px; }
+    .chip { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 9px; }
+    .grow { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 600 13px var(--font); text-decoration: none; cursor: pointer; box-shadow: var(--shadow); white-space: nowrap; }
+    .btn:hover { background: var(--panel-2); }
+    .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+    .btn.primary:hover { opacity: .9; }
+    .btn:disabled { opacity: .55; cursor: progress; }
+    .btn svg, .i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 40px; align-items: start; padding: 56px 0 36px; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 650; padding: 4px 11px 4px 9px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); }
+    .pill.ok { color: var(--ok-ink); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+    h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.025em; margin: 18px 0 14px; font-weight: 700; text-wrap: balance; }
+    .lead { font-size: 16px; color: var(--ink-2); margin: 0 0 24px; max-width: 560px; }
+    .lead code { font-size: 14px; background: var(--panel-2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+    .card-head { padding: 16px 18px 0; }
+    .card-head h2, .card-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+    .card-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .card-body { padding: 14px 18px 18px; }
+    .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); font-size: 13px; }
+    .kv > div { padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+    .kv > div:nth-last-child(-n + 2) { border-bottom: 0; }
+    .kv .k { color: var(--muted); }
+    .tag { display: inline-block; font: 600 11.5px var(--mono); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); margin: 0 4px 4px 0; }
+    .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .step { padding: 18px 20px 20px; position: relative; }
+    .step + .step { border-left: 1px solid var(--line); }
+    .step .n { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .step .n span { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; }
+    .step .n span svg { width: 12px; height: 12px; stroke-width: 2.6; }
+    .step b { display: block; margin: 10px 0 4px; font-size: 15px; }
+    .step p { margin: 0; color: var(--muted); font-size: 13px; }
+    .sec-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 44px 0 14px; }
+    .sec-head h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+    .sec-head p { margin: 4px 0 0; color: var(--muted); }
+    .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+    .grid3 .card { display: flex; flex-direction: column; }
+    .grid3 .card-body { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+    .field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+    .input { height: 36px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 14px var(--font); }
+    .result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-height: 24px; }
+    .status { font: 600 12px var(--mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); }
+    .status.ok { color: var(--ok-ink); background: var(--ok-bg); border-color: transparent; }
+    .status.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: transparent; }
+    .status.bad { color: var(--bad-ink); background: var(--bad-bg); border-color: transparent; }
+    pre.out { margin: 0; margin-top: auto; padding: 11px 12px; max-height: 190px; overflow: auto; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font: 11.5px/1.55 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
+    /* The widget draws into light DOM with inline light colors; match it to this page's theme. */
+    counterflare-verify > div { background: var(--panel-2) !important; border-color: var(--line-2) !important; color: var(--ink) !important; max-width: none !important; }
+    .probes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .probes .btn { height: 30px; font-size: 12.5px; padding: 0 10px; }
+    .plist { display: flex; flex-direction: column; margin-top: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .plist > div { display: flex; align-items: center; gap: 10px; padding: 8px 11px; font-size: 12.5px; border-top: 1px solid var(--line); background: var(--panel-2); min-width: 0; }
+    .plist > div:first-child { border-top: 0; }
+    .plist .txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .plist .q { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .plist .empty { color: var(--faint); justify-content: center; }
+    footer { margin-top: 56px; border-top: 1px solid var(--line); }
+    footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 22px 28px 40px; color: var(--muted); font-size: 13px; }
+    footer code { background: var(--panel-2); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; color: var(--ink-2); }
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 36px; }
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .step:nth-child(3) { border-left: 0; }
+      .step:nth-child(n + 3) { border-top: 1px solid var(--line); }
+      .grid3 { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .wrap { padding: 0 18px; }
+      h1 { font-size: 30px; }
+      .steps { grid-template-columns: minmax(0, 1fr); }
+      .step + .step { border-left: 0; border-top: 1px solid var(--line); }
+      header .hide-sm { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="card">
-    <span class="pill" id="unlocked-badge">200 OK · Unlocked by Counterflare</span>
-    <h1>Welcome to the protected origin.</h1>
-    <p>Your browser solved a fixed-difficulty <code>quai/scrypt-v1</code> WebAssembly challenge (&lt;24 KB HTML, 0% idle CPU), received a paced <code>x402_access</code> session grant, and passed post-gate checks.</p>
-    <a class="btn" href="/__counterflare/logout">Clear Session &amp; Re-Test 402 ↻</a>
-    <a class="btn secondary" href="/__counterflare/dashboard" target="_blank">Open Local Admin Dashboard ↗</a>
-  </div>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#07130F"/><rect x="14" y="4" width="4" height="4" rx=".6" fill="#25D488"/><rect x="9" y="9" width="4" height="4" rx=".6" fill="#F45CA5"/><rect x="19" y="9" width="4" height="4" rx=".6" fill="#3EE79B"/><rect x="4" y="14" width="4" height="4" rx=".6" fill="#E84992"/><rect x="14" y="14" width="4" height="4" rx=".6" fill="#fff"/><rect x="24" y="14" width="4" height="4" rx=".6" fill="#4E8DFF"/><rect x="9" y="19" width="4" height="4" rx=".6" fill="#B56BFF"/><rect x="19" y="19" width="4" height="4" rx=".6" fill="#6E85FF"/><rect x="14" y="24" width="4" height="4" rx=".6" fill="#25D488"/></svg>
+        Counterflare
+      </a>
+      <span class="chip hide-sm">Demo origin</span>
+      <span class="grow"></span>
+      <a class="btn hide-sm" href="/__counterflare/logout" title="Clear the session cookie and go through the 402 again">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Reset session
+      </a>
+      <a class="btn primary" href="/__counterflare/dashboard" target="_blank" rel="noopener">
+        Admin console<svg viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+      </a>
+    </div>
+  </header>
 
-  <div class="card">
-    <h2>1. First-Party Form Verification Widget (<code>&lt;counterflare-verify&gt;</code>)</h2>
-    <p>Drop into login, signup, and checkout forms—zero image CAPTCHAs, zero third-party tracking:</p>
-    <form id="demo-form">
-      <counterflare-verify id="cf-widget"></counterflare-verify>
-      <div style="margin-top:12px;"><button type="submit" id="submit-form">Submit Protected Form</button></div>
-    </form>
-    <pre id="form-out">Waiting for form submission…</pre>
-  </div>
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <span class="pill ok" id="unlocked-badge"><span class="dot"></span>200 OK · Unlocked by Counterflare</span>
+        <h1>You made it through the gate.</h1>
+        <p class="lead">Your request for <code>${e(pathname)}</code> reached this demo origin through ${e(laneText)}. Your browser paid for access with a small proof of work instead of a CAPTCHA, and no third-party scripts were loaded.</p>
+        <div class="actions">
+          <a class="btn primary" href="#try">Try the features</a>
+          <a class="btn" href="/__counterflare/logout">
+            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>See the 402 again
+          </a>
+        </div>
+      </div>
+      <section class="card" aria-labelledby="saw-title">
+        <div class="card-head"><h2 id="saw-title">What the gate saw</h2><p>Passive signals only. These set how hard the proof is.</p></div>
+        <div class="card-body">
+          <div class="kv" id="saw">
+            <div class="k">Path</div><div><code>${e(pathname)}</code></div>
+            <div class="k">Admitted via</div><div>${e(laneText)}</div>
+            <div class="k">TLS fingerprint</div><div id="saw-ja4">…</div>
+            <div class="k">Network</div><div id="saw-asn">…</div>
+            <div class="k">Bot signals</div><div id="saw-signals">…</div>
+            <div class="k">Extra difficulty</div><div id="saw-tier">…</div>
+          </div>
+        </div>
+      </section>
+    </section>
 
-  <div class="card">
-    <h2>2. Keyless Paid API Gate (<code>counterflareFetch()</code>)</h2>
-    <p><code>POST /api/pay-per-call</code> charges per request (Standard work, Express Hardware Pass, or local-HMAC preview voucher) and validates JSON payloads:</p>
-    <button id="call-api">Send Paid POST Request</button>
-    <pre id="api-out">Click "Send Paid POST Request" to pay an HTTP 402 API call in-place.</pre>
-  </div>
+    <section class="card steps" aria-label="How this request got here">
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 1</div><b>402 Payment Required</b><p>The first response to your browser was a price instead of a puzzle.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 2</div><b>Proof solved</b><p id="step-proof" data-base="${e(amount)}">About ${e(amountText)} <code>${e(profile)}</code> hashes, run in WebAssembly.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 3</div><b>Session issued</b><p>An HttpOnly <code>x402_access</code> cookie covers about ${e(ttlMin)} minutes of browsing.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 4</div><b>Served by the origin</b><p>Rate limits and the WAF still checked this request on its way in.</p></div>
+    </section>
+
+    <div class="sec-head" id="try">
+      <div><h2>Try it</h2><p>Each of these makes real requests through the gate. Watch them arrive in the admin console.</p></div>
+    </div>
+    <div class="grid3">
+      <section class="card">
+        <div class="card-head"><h3>Form check</h3><p>Replaces image CAPTCHAs on signup and login. The widget solves a proof in the background and adds a one-time token to the form.</p></div>
+        <div class="card-body">
+          <form id="demo-form" style="display:flex;flex-direction:column;gap:12px;">
+            <label class="field">Email<input class="input" name="email" type="email" value="you@example.com" autocomplete="off" /></label>
+            <counterflare-verify id="cf-widget"></counterflare-verify>
+            <div class="actions"><button class="btn primary" type="submit" id="submit-form">Sign up</button><button class="btn" type="button" id="reset-form-token" hidden>Fresh token</button></div>
+          </form>
+          <div class="result" id="form-result">The server checks the token once and then rejects it.</div>
+          <pre class="out" id="form-out">Waiting for form submission…</pre>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Pay-per-call API</h3><p><code>POST /api/pay-per-call</code> costs one proof per request. <code>counterflareFetch()</code> reads the 402, solves it and retries.</p></div>
+        <div class="card-body">
+          <div><button class="btn primary" type="button" id="call-api">Send a paid request</button></div>
+          <div class="result" id="api-result">No API key and no account: the request pays for itself.</div>
+          <pre class="out" id="api-out">Click "Send a paid request" to pay for an API call with an HTTP 402 proof.</pre>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>WAF probe</h3><p>Attack payloads are inspected after admission, so every probe costs the attacker a proof first. These ride your session.</p></div>
+        <div class="card-body">
+          <div class="probes">
+            <button class="btn" type="button" data-probe="/search?q=1%27%20union%20select%20password%20from%20users--%20">SQL injection</button>
+            <button class="btn" type="button" data-probe="/login?next=javascript:alert(document.cookie)">XSS</button>
+            <button class="btn" type="button" data-probe="/download?file=../../etc/passwd">Path traversal</button>
+            <button class="btn" type="button" data-probe="/search?q=running%20shoes">Normal search</button>
+          </div>
+          <div class="plist" id="probe-list"><div class="empty">Pick a payload to send it</div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Counterflare ${e(version)} · built-in demo origin</span>
+      <span class="grow"></span>
+      <span>Protect your own app: <code>npx counterflare run --origin http://127.0.0.1:3000</code></span>
+    </div>
+  </footer>
 
   <script type="module" src="/__counterflare/widget.js"></script>
   <script type="module">
     import { counterflareFetch } from "/__counterflare/fetch.mjs";
-    document.getElementById("demo-form").addEventListener("submit", async (ev) => {
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+    const status = (code) => el("span", "status " + (code >= 200 && code < 300 ? "ok" : code === 402 || code === 429 ? "warn" : "bad"), String(code));
+    const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+    // What the gate saw (same passive signals the gate scored this request with)
+    fetch("/__counterflare/bot-inspect", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        $("saw-ja4").replaceChildren(el("code", "", j.ja4 || "not available"));
+        $("saw-asn").textContent = { residential: "Residential / mobile", datacenter: "Datacenter", unknown: "Not reported (direct connection)" }[j.asnClass] || j.asnClass || "Unknown";
+        const sig = $("saw-signals");
+        sig.replaceChildren();
+        if (!j.signals || !j.signals.length) sig.textContent = "None";
+        else for (const s of j.signals) sig.append(el("span", "tag", s));
+        $("saw-tier").textContent = j.tierOffset ? "+" + j.tierOffset + " tier" + (j.tierOffset === 1 ? "" : "s") + " (harder proof)" : "None, base difficulty";
+        // Each tier doubles the work, up to 4x the base price.
+        const step = $("step-proof");
+        const base = Number(step.dataset.base) || 0;
+        if (base && j.tierOffset > 0) {
+          const code = step.querySelector("code");
+          step.replaceChildren(document.createTextNode("About " + fmt(base * 2 ** Math.min(2, j.tierOffset)) + " "), code, document.createTextNode(" hashes in WebAssembly: the " + fmt(base) + "-hash base price, raised by bot signals."));
+        }
+      })
+      .catch(() => { for (const id of ["saw-ja4", "saw-asn", "saw-signals", "saw-tier"]) $(id).textContent = "Unavailable"; });
+
+    // Form check
+    const freshTokenBtn = $("reset-form-token");
+    freshTokenBtn.addEventListener("click", async () => {
+      freshTokenBtn.disabled = true;
+      try {
+        await $("cf-widget").verify();
+        $("form-result").textContent = "Fresh one-time token ready — submit again.";
+      } catch {} finally {
+        freshTokenBtn.disabled = false;
+      }
+    });
+    $("demo-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const token = fd.get("x402_verify") || "";
@@ -572,33 +905,75 @@ const DEMO_ORIGIN_HTML = `<!doctype html>
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token }),
       });
-      document.getElementById("form-out").textContent = JSON.stringify(await res.json(), null, 2);
+      const body = await res.json();
+      $("form-out").textContent = JSON.stringify(body, null, 2);
+      $("form-result").replaceChildren(status(res.status), document.createTextNode(body.success ? " Token accepted. Submit again to see replay rejection, or mint a fresh token." : " Rejected: " + (body.error || "unknown error")));
+      freshTokenBtn.hidden = false;
     });
 
-    const out = document.getElementById("api-out");
-    const btn = document.getElementById("call-api");
+    // Pay-per-call API
+    const btn = $("call-api");
     btn.addEventListener("click", async () => {
       btn.disabled = true;
-      out.textContent = "Calling POST /api/pay-per-call -> solving WASM Scrypt…";
+      $("api-result").textContent = "Solving the 402 and retrying…";
+      $("api-out").textContent = "POST /api/pay-per-call";
       try {
-        let receiptMeta;
+        let meta;
         const res = await counterflareFetch("/api/pay-per-call", {
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ prompt: "Hello from Counterflare API gate!" }),
-        }, { onSettled: (m) => { receiptMeta = m; } });
-        out.textContent = JSON.stringify({ status: res.status, payment: receiptMeta, response: await res.json() }, null, 2);
+          body: JSON.stringify({ prompt: "Hello from the Counterflare demo origin" }),
+        }, { onSettled: (m) => { meta = m; } });
+        const body = await res.json();
+        $("api-out").textContent = JSON.stringify({ status: res.status, payment: meta, response: body }, null, 2);
+        const parts = [status(res.status)];
+        if (meta) parts.push(document.createTextNode(" Paid " + (meta.scheme === "channel" ? "with a voucher" : fmt(meta.guesses) + " hashes") + " in " + fmt(meta.elapsedMs) + " ms" + (meta.lane ? " · " + meta.lane + " lane" : "")));
+        $("api-result").replaceChildren(...parts);
       } catch (err) {
-        out.textContent = "Error: " + err.message;
+        $("api-out").textContent = "Error: " + err.message;
+        $("api-result").textContent = "The request failed.";
       } finally {
         btn.disabled = false;
       }
     });
+
+    // WAF probe
+    const list = $("probe-list");
+    for (const b of document.querySelectorAll("[data-probe]")) {
+      b.addEventListener("click", async () => {
+        const url = b.dataset.probe;
+        b.disabled = true;
+        const row = el("div");
+        const txt = el("div", "txt");
+        const verdictEl = el("span", "", "Sending…");
+        const q = el("span", "q", decodeURIComponent(url));
+        q.title = q.textContent;
+        txt.append(verdictEl, q);
+        row.append(el("span", "status", "…"), txt);
+        list.querySelector(".empty")?.remove();
+        list.prepend(row);
+        while (list.children.length > 6) list.lastChild.remove();
+        try {
+          const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
+          let body = {};
+          try { body = await res.clone().json(); } catch {}
+          const verdict = res.status === 403 && body.rule ? "Blocked by " + body.rule : res.status === 402 ? "Session used up: reload to solve again" : res.ok ? "Passed to the origin" : (body.error || "HTTP " + res.status);
+          row.firstChild.replaceWith(status(res.status));
+          verdictEl.textContent = verdict;
+        } catch {
+          row.firstChild.replaceWith(status(0));
+          verdictEl.textContent = "Network error";
+        } finally {
+          b.disabled = false;
+        }
+      });
+    }
   </script>
 </body>
 </html>`;
+}
 
-export async function startCounterflareServer({
+export function createCounterflareHandler({
   host = process.env.COUNTERFLARE_HOST ?? "127.0.0.1",
   port = Number(process.env.COUNTERFLARE_PORT ?? 8788),
   ownerId = "pop-local-01",
@@ -607,6 +982,7 @@ export async function startCounterflareServer({
   adminToken = process.env.COUNTERFLARE_ADMIN_TOKEN ?? "",
   allowRemoteAdmin = false,
   publicStats = false,
+  publicDashboard = false,
   trustProxyHeaders = process.env.COUNTERFLARE_TRUST_PROXY_HEADERS === "1",
   verifyGoodBots = false,
   ogMeta = null,
@@ -641,9 +1017,21 @@ export async function startCounterflareServer({
   meteredApiPrefixes = ["/api/"],
   expressOnlyApi = false,
   fastLaneSecret = randomBytes(32),
+  cookieSecret: providedCookieSecret = null,
+  offerSecret: providedOfferSecret = null,
+  formTokenSecret: providedFormTokenSecret = null,
+  queueSecret: providedQueueSecret = null,
+  extraNonce1: providedExtraNonce1 = "",
   bypassPrefixes = [],
   nowFn = () => Date.now(),
   customOriginHandler = null,
+  customWorkVerifier = null,
+  publicLogs = false,
+  geoLookup = null,
+  location = parseLocationString(process.env.COUNTERFLARE_LOCATION),
+  syntheticTrafficToken = "",
+  demoTraffic = false,
+  logSize = 2000,
 } = {}) {
   if (appSessionCookie && (typeof appSessionSecret !== "string" || appSessionSecret.length < 32)) {
     throw new Error("counterflare: appSessionSecret (>= 32 chars) is required when appSessionCookie is configured");
@@ -690,15 +1078,46 @@ export async function startCounterflareServer({
   const wallet = ensurePayToWallet(payTo, { walletPath });
   const resolvedPayTo = wallet.address;
   const resolvedAdminToken = String(adminToken ?? "").trim() || randomBytes(24).toString("hex");
-  const cookieSecret = randomBytes(32);
-  const offerSecret = randomBytes(32);
-  const formTokenSecret = randomBytes(32);
-  const queueSecret = randomBytes(32);
+  const cookieSecret = providedCookieSecret ? Buffer.from(providedCookieSecret) : randomBytes(32);
+  const offerSecret = providedOfferSecret ? Buffer.from(providedOfferSecret) : randomBytes(32);
+  const formTokenSecret = providedFormTokenSecret ? Buffer.from(providedFormTokenSecret) : randomBytes(32);
+  const queueSecret = providedQueueSecret ? Buffer.from(providedQueueSecret) : randomBytes(32);
   const policyVersion = 1;
-  let extraNonce1 = randomBytes(4).toString("hex");
+  let extraNonce1 =
+    typeof providedExtraNonce1 === "string" && /^[0-9a-fA-F]{8}$/.test(providedExtraNonce1)
+      ? providedExtraNonce1.toLowerCase()
+      : randomBytes(4).toString("hex");
   let storeGeneration = 1;
   let activeEnforcement = enforcement;
+  let activeMode = mode === "adaptive" ? "adaptive" : "always";
+  let activeWafEnabled = Boolean(wafEnabled);
+  let activeMaxReqPerMin = maxReqPerMin;
+  let nodeLocation = sanitizeLocation(location);
+  const disabledWafRules = new Set();
+  const accessRules = [];
+  let nextAccessRuleId = 1;
   const activeBypasses = [...bypassPrefixes];
+  const telemetry = createTelemetry({ nowFn, logSize });
+  const reqStore = new AsyncLocalStorage();
+  const currentCtx = () => reqStore.getStore();
+  const setLane = (lane) => {
+    const c = currentCtx();
+    if (c) c.lane = lane;
+  };
+  const syntheticTokenBuf = syntheticTrafficToken ? Buffer.from(String(syntheticTrafficToken)) : null;
+  // Loopback clients presenting the synthetic-traffic token (the demo traffic generator) may
+  // supply X-Forwarded-For and geo headers for themselves; nobody else gains header trust.
+  function isSyntheticRequest(req) {
+    if (req.__cfSynthetic !== undefined) return req.__cfSynthetic;
+    let ok = false;
+    if (syntheticTokenBuf && isLoopbackAddress(req.socket?.remoteAddress)) {
+      const got = Buffer.from(String(req.headers["x-counterflare-synthetic"] ?? ""));
+      ok = got.length === syntheticTokenBuf.length && timingSafeEqual(got, syntheticTokenBuf);
+    }
+    req.__cfSynthetic = ok;
+    return ok;
+  }
+  const trustFor = (req) => trustProxyHeaders || isSyntheticRequest(req);
 
   const activeJobs = new Map();
   const spentFingerprints = new Map();
@@ -761,6 +1180,9 @@ export async function startCounterflareServer({
     observeWouldChallenge: 0,
     sharesQueued: 0,
     sharesAccepted: 0,
+    hashesSettled: 0,
+    vouchersSettled: 0,
+    accessRuleBlocks: 0,
   };
 
   function logEvent(method, pathname, action, detail = "") {
@@ -772,6 +1194,7 @@ export async function startCounterflareServer({
       detail: String(detail ?? "").slice(0, 160),
     });
     if (recentEvents.length > 25) recentEvents.length = 25;
+    telemetry.tag(currentCtx(), action, detail);
   }
 
   // Live Quai StratumX TCP client
@@ -909,7 +1332,7 @@ export async function startCounterflareServer({
   }
 
   function checkPrefixRate(req, nowSec) {
-    const pfx = clientIpPrefix(req, trustProxyHeaders);
+    const pfx = clientIpPrefix(req, trustFor(req));
     if (prefixBuckets.size > 4096) {
       for (const [k, v] of prefixBuckets) {
         if (nowSec - v.windowStart >= 60) prefixBuckets.delete(k);
@@ -923,7 +1346,7 @@ export async function startCounterflareServer({
     }
     prefixBuckets.set(pfx, b);
     const subnetTier = b.unpaidCount > 120 ? 2 : b.unpaidCount > 30 ? 1 : 0;
-    return { bucket: b, overLimit: b.unpaidCount >= maxReqPerMin, count: b.count, subnetTier };
+    return { bucket: b, overLimit: b.unpaidCount >= activeMaxReqPerMin, count: b.count, subnetTier };
   }
 
   function classifyRoute(pathname) {
@@ -941,7 +1364,7 @@ export async function startCounterflareServer({
     if (!verifyGoodBots) return false;
     const ua = String(req.headers["user-agent"] ?? "").toLowerCase();
     if (!ua.includes("googlebot") && !ua.includes("bingbot") && !ua.includes("applebot")) return false;
-    const ip = clientIp(req, trustProxyHeaders);
+    const ip = clientIp(req, trustFor(req));
     const nowSec = Math.floor(nowFn() / 1000);
     const cached = rdnsBotCache.get(ip);
     if (cached && cached.exp > nowSec) return cached.ok;
@@ -1519,7 +1942,14 @@ export async function startCounterflareServer({
   function send402(req, res, safeHost, safePathname, search, routeKey, routeClass, standardTier = 0, errorReason = "") {
     stats.challengesIssued++;
     const reqObj = buildChallengeObject(req, safeHost, safePathname, search, routeKey, routeClass, standardTier, errorReason);
-    logEvent(req.method ?? "GET", safePathname, "challenge_402", `std=${reqObj.accepts[0]?.amount ?? "off"}`);
+    const replay = /^invalid_(work_settled|work_conflict|channel_replayed)$/.test(errorReason);
+    const rejected = !replay && (String(errorReason).startsWith("invalid_") || errorReason === "insufficient_channel_increment");
+    logEvent(
+      req.method ?? "GET",
+      safePathname,
+      replay ? "replay_blocked" : rejected ? "proof_rejected" : "challenge_402",
+      `${errorReason ? `${errorReason} ` : ""}std=${reqObj.accepts[0]?.amount ?? "off"}`,
+    );
 
     const baseHeaders = {
       "payment-required": b64Json(reqObj),
@@ -1609,6 +2039,7 @@ export async function startCounterflareServer({
       channelReserved.set(channelId, nextCum);
       stats.proofsSettled++;
       stats.expressSettled++;
+      stats.vouchersSettled++;
       advanceEpoch(curEpoch);
       epochExpressSettled++;
       return {
@@ -1663,7 +2094,32 @@ export async function startCounterflareServer({
       return null;
     }
 
-    const job = activeJobs.get(jobId);
+    let job = activeJobs.get(jobId);
+    if (!job && !liveStratumTemplate && offerExp > nowSec) {
+      // `verifyOfferToken` above already HMAC-authenticated `jobId` and `offerExp` under `offerSecret`.
+      // Reconstruct the deterministic synthetic work template so stateless serverless instances can settle offers minted by sibling instances.
+      const parts = jobId.split(":");
+      const jobTs = Number(parts[2]);
+      if (Number.isInteger(jobTs) && jobTs > 0) {
+        const addrHex = resolvedPayTo.replace(/^0x/i, "");
+        job = {
+          id: jobId,
+          expiresAt: offerExp,
+          refreshAfter: Math.max(nowSec, offerExp - 8),
+          work: {
+            extraNonce1,
+            extraNonce2Size: 4,
+            previousBlockHash: "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+            coinbase1: "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff08",
+            coinbase2: `ffffffff0100f2052a010000001976a914${addrHex}88ac00000000`,
+            merkleBranches: [],
+            version: "20000000",
+            bits: "1d00ffff",
+            time: (jobTs >>> 0).toString(16).padStart(8, "0"),
+          },
+        };
+      }
+    }
     if (!job || job.expiresAt <= nowSec) {
       send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_work_stale");
       return null;
@@ -1678,7 +2134,10 @@ export async function startCounterflareServer({
     let verified;
     activeVerifications++;
     try {
-      verified = verifyWorkProof(profile, "quai:9", String(acc.amount), job.work, parsedPayload.payload?.solution ?? {});
+      verified =
+        typeof customWorkVerifier === "function"
+          ? customWorkVerifier(profile, "quai:9", String(acc.amount), job.work, parsedPayload.payload?.solution ?? {})
+          : verifyWorkProof(profile, "quai:9", String(acc.amount), job.work, parsedPayload.payload?.solution ?? {});
     } catch (err) {
       const msg = err instanceof Error && err.message.startsWith("invalid_") ? err.message : "invalid_work_payload";
       send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, msg);
@@ -1699,6 +2158,7 @@ export async function startCounterflareServer({
 
     const shareSubmitted = submitUpstreamShareIfQualifying(job, parsedPayload.payload.solution, verified.score);
     stats.proofsSettled++;
+    stats.hashesSettled += Number(acc.amount) || 0;
     if (lane === "express") {
       stats.expressSettled++;
       advanceEpoch(curEpoch);
@@ -1751,6 +2211,7 @@ export async function startCounterflareServer({
       const lower = k.toLowerCase();
       if (v === undefined) continue;
       if (HOP_BY_HOP_HEADERS.has(lower) || connTokens.has(lower)) continue;
+      if (lower === "x-counterflare-synthetic") continue;
       if (
         !trustProxyHeaders &&
         (lower === "x-ja4-fingerprint" ||
@@ -1869,8 +2330,8 @@ export async function startCounterflareServer({
         }
       }
 
-      if (wafEnabled) {
-        const wafCheck = inspectWaf(`${u.pathname}${u.search}`, String(req.headers["user-agent"] ?? ""), bodyText.slice(0, 32768));
+      if (activeWafEnabled) {
+        const wafCheck = inspectWaf(`${u.pathname}${u.search}`, String(req.headers["user-agent"] ?? ""), bodyText.slice(0, 32768), disabledWafRules);
         if (wafCheck.blocked) {
           stats.wafBlocked++;
           logEvent(req.method ?? "GET", u.pathname, "waf_block", wafCheck.ruleId);
@@ -1878,6 +2339,12 @@ export async function startCounterflareServer({
           res.end(JSON.stringify({ error: "waf_blocked", rule: wafCheck.ruleId }));
           return;
         }
+      }
+
+      const tctx = currentCtx();
+      if (tctx) {
+        tctx.forwarded = true;
+        if (!tctx.lane) tctx.lane = slot.priority === "express" ? "express" : slot.priority === "trusted" ? "trusted" : "";
       }
 
       if (typeof customOriginHandler === "function") {
@@ -1900,7 +2367,16 @@ export async function startCounterflareServer({
           return;
         }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...extraHeaders });
-        res.end(DEMO_ORIGIN_HTML);
+        res.end(
+          renderDemoOriginHtml({
+            pathname: u.pathname,
+            lane: currentCtx()?.lane || slot.priority,
+            profile,
+            baseAmount,
+            sessionTtlSec,
+            version: COUNTERFLARE_VERSION,
+          }),
+        );
         return;
       }
 
@@ -1937,7 +2413,7 @@ export async function startCounterflareServer({
     }
   }
 
-  const server = http.createServer(async (req, res) => {
+  const innerHandler = async (req, res) => {
     req.on("error", () => {});
     res.on("error", () => {});
 
@@ -1975,6 +2451,28 @@ export async function startCounterflareServer({
       u.pathname = cleanPath;
       u.search = parsedUrl.search;
 
+      // IP access rules (block wins over allow) apply to everything except the console itself.
+      let accessAllowRule = null;
+      if (accessRules.length && !CONSOLE_PATHS.has(u.pathname)) {
+        const c = currentCtx();
+        const ip = c?.ip ?? clientIp(req, trustFor(req));
+        const cc = c?.country ?? resolveGeo(req, ip, trustFor(req), geoLookup).country;
+        const blockRule = accessRules.find((r) => r.action === "block" && accessRuleMatches(r, ip, cc));
+        const matched = blockRule ?? accessRules.find((r) => r.action === "allow" && accessRuleMatches(r, ip, cc));
+        if (matched) {
+          matched.hits++;
+          matched.lastHit = nowFn();
+        }
+        if (blockRule) {
+          stats.accessRuleBlocks++;
+          logEvent(req.method ?? "GET", u.pathname, "access_rule_block", `${blockRule.label}${blockRule.note ? ` (${blockRule.note})` : ""}`);
+          res.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ error: "blocked_by_access_rule" }));
+          return;
+        }
+        accessAllowRule = matched ?? null;
+      }
+
       if (u.pathname === "/.well-known/x402") {
         res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
         res.end(
@@ -2007,7 +2505,7 @@ export async function startCounterflareServer({
       }
       if (u.pathname === "/__counterflare/no-wasm") {
         const nowSec = Math.floor(nowFn() / 1000);
-        const pfx = clientIpPrefix(req, trustProxyHeaders);
+        const pfx = clientIpPrefix(req, trustFor(req));
         let nb = noWasmBuckets.get(pfx);
         if (!nb || nowSec - nb.windowStart >= 60) nb = { count: 1, windowStart: nowSec };
         else nb.count++;
@@ -2046,7 +2544,7 @@ export async function startCounterflareServer({
         return;
       }
       if (u.pathname === "/__counterflare/dashboard") {
-        if (!allowRemoteAdmin && !isLoopbackAddress(req.socket?.remoteAddress)) {
+        if (!publicDashboard && !allowRemoteAdmin && !isLoopbackAddress(req.socket?.remoteAddress)) {
           res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ error: "admin_loopback_only" }));
           return;
@@ -2062,7 +2560,7 @@ export async function startCounterflareServer({
       }
       if (u.pathname === "/__counterflare/bot-inspect") {
         res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        res.end(JSON.stringify(assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders }), null, 2));
+        res.end(JSON.stringify(assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) }), null, 2));
         return;
       }
       if (u.pathname === "/__counterflare/challenge") {
@@ -2087,6 +2585,7 @@ export async function startCounterflareServer({
         }
         const settled = settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, "interactive_app", nowSec);
         if (!settled) return;
+        logEvent(req.method ?? "POST", u.pathname, `settled_${settled.lane}`, "form_challenge");
         const token = mintFormToken(safeHost, settled.fingerprint);
         res.writeHead(200, { "content-type": "application/json; charset=utf-8", "payment-response": settled.respHeader });
         res.end(JSON.stringify({ ok: true, token }));
@@ -2146,26 +2645,36 @@ export async function startCounterflareServer({
           res.end(JSON.stringify({ error: "invalid_json_body" }));
           return;
         }
-        if (cmd.enforcement === "observe" || cmd.enforcement === "enforce") {
-          activeEnforcement = cmd.enforcement;
+        if (!cmd || typeof cmd !== "object" || Array.isArray(cmd)) cmd = {};
+        const result = applyAdminCommand(cmd, clientIp(req, false));
+        res.writeHead(result.status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify(result.body));
+        return;
+      }
+      if (u.pathname === "/__counterflare/logs") {
+        const auth = verifyAdminBearer(req);
+        const sp = parsedUrl.searchParams;
+        const type = ["access", "security", "audit"].includes(sp.get("type")) ? sp.get("type") : "access";
+        if (!auth.ok && (publicLogs !== "redacted" || type === "audit")) {
+          res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: auth.error }));
+          return;
         }
-        if (cmd.addBypass !== undefined) {
-          const bp = String(cmd.addBypass ?? "").trim();
-          const cleanBp = bp.startsWith("=") ? "=" + (normalizeRequestPath(bp.slice(1)) ?? "") : normalizeRequestPath(bp) ?? "";
-          if (!bp.startsWith("/") && !bp.startsWith("=/")) {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ error: "invalid_bypass_prefix" }));
-            return;
-          }
-          if (cleanBp === "/" || cleanBp === "" || bp.includes("..") || /\s/.test(bp)) {
-            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
-            res.end(JSON.stringify({ error: "root_or_traversal_bypass_forbidden" }));
-            return;
-          }
-          if (!activeBypasses.includes(cleanBp)) activeBypasses.push(cleanBp);
-        }
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: true, enforcement: activeEnforcement, bypassPrefixes: activeBypasses }));
+        const out = telemetry.logs({
+          type,
+          limit: Number(sp.get("limit") ?? 100),
+          before: Number(sp.get("before") ?? 0),
+          after: Number(sp.get("after") ?? 0),
+          q: sp.get("q") ?? "",
+          outcome: sp.get("outcome") ?? "",
+          country: (sp.get("country") ?? "").toUpperCase(),
+          status: sp.get("status") ?? "",
+          severity: sp.get("severity") ?? "",
+          synthetic: sp.get("synthetic") ?? "",
+          redact: !auth.ok,
+        });
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ ...out, redacted: !auth.ok }));
         return;
       }
       if (u.pathname === "/__counterflare/stats" || u.pathname === "/__x402/stats") {
@@ -2191,6 +2700,9 @@ export async function startCounterflareServer({
               trustedReserveSlots: resolvedTrustedReserve,
               maxOriginConcurrent,
               ...(auth.ok ? { bypassPrefixes: activeBypasses, recentEvents } : {}),
+              ...(parsedUrl.searchParams.get("view") === "console"
+                ? { console: buildConsoleView(auth.ok, String(parsedUrl.searchParams.get("range") ?? "24h")) }
+                : {}),
             },
             null,
             2,
@@ -2211,7 +2723,10 @@ export async function startCounterflareServer({
       }
 
       const routeClass = classifyRoute(u.pathname);
+      const tctx = currentCtx();
+      if (tctx) tctx.routeClass = routeClass;
       if (routeClass === "public_static") {
+        setLane("bypass");
         if (!originBase && !customOriginHandler && (u.pathname === "/favicon.ico" || u.pathname === "/robots.txt")) {
           res.writeHead(204);
           res.end();
@@ -2222,7 +2737,17 @@ export async function startCounterflareServer({
       }
 
       if (await isVerifiedSearchCrawler(req)) {
+        if (tctx) {
+          tctx.lane = "crawler";
+          if (tctx.bot) tctx.bot.class = "verified_crawler";
+        }
         await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-counterflare-crawler": "verified" });
+        return;
+      }
+
+      if (accessAllowRule) {
+        setLane("allowlisted");
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-counterflare-lane": "allowlisted" });
         return;
       }
 
@@ -2289,6 +2814,7 @@ export async function startCounterflareServer({
         const verifiedAppSess = verifyAppSession(req, safeHost, nowSec);
         if (verifiedAppSess) {
           stats.trustedSessionPasses++;
+          setLane("trusted");
           await forwardWithPostGateChecks(
             req,
             res,
@@ -2307,6 +2833,7 @@ export async function startCounterflareServer({
         const ck = checkCookie(req, safeHost);
         if (ck.valid) {
           stats.cookiePasses++;
+          setLane("session");
           const renewed = ck.refresh ? renewGrantCookie(ck.claims) : null;
           const extra = renewed ? { "set-cookie": renewed } : {};
           pruneQueueState(nowFn());
@@ -2328,6 +2855,7 @@ export async function startCounterflareServer({
 
       if (activeEnforcement === "observe") {
         stats.observeWouldChallenge++;
+        setLane("observe");
         logEvent(req.method ?? "GET", u.pathname, "observe_pass", "would_challenge_402");
         await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-counterflare-observe": "would-challenge" });
         return;
@@ -2336,12 +2864,13 @@ export async function startCounterflareServer({
       pfxRate.bucket.unpaidCount++;
       advanceEpoch(Math.floor(nowSec / epochSec));
       epochStandardArrivals++;
-      if (mode === "adaptive" && epochStandardArrivals <= passThroughLimit && routeClass === "interactive_app" && !cookieQuotaExceeded) {
+      if (activeMode === "adaptive" && epochStandardArrivals <= passThroughLimit && routeClass === "interactive_app" && !cookieQuotaExceeded) {
+        setLane("adaptive");
         await forwardWithPostGateChecks(req, res, u, safeHost, routeClass);
         return;
       }
 
-      const botRisk = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders });
+      const botRisk = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) });
       const stdTier = Math.min(maxStandardSubnetTier, pfxRate.subnetTier + botRisk.tierOffset + (cookieQuotaExceeded ? 1 : 0));
       send402(req, res, safeHost, u.pathname, u.search, routeKey, routeClass, stdTier, cookieQuotaExceeded ? "grant_quota_exceeded" : "");
     } catch (err) {
@@ -2357,16 +2886,360 @@ export async function startCounterflareServer({
       res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "internal_proxy_error" }));
     }
-  });
+  };
 
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, resolve);
-  });
-  const addr = server.address();
-  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  const CONSOLE_PATHS = new Set([
+    "/__counterflare/stats",
+    "/__x402/stats",
+    "/__counterflare/logs",
+    "/__counterflare/admin",
+    "/__counterflare/dashboard",
+  ]);
+
+  // Every request except the console's own polling is measured: the wrapper opens a telemetry
+  // context, logEvent() tags it with the gate's decision, and the response's final status closes it.
+  const handler = (req, res) => {
+    const rawUrl = String(req.url ?? "/");
+    const qIdx = rawUrl.indexOf("?");
+    const rawPath = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+    if (CONSOLE_PATHS.has(rawPath)) return innerHandler(req, res);
+    let ctx = null;
+    try {
+      const trusted = trustFor(req);
+      const ip = clientIp(req, trusted);
+      const geo = resolveGeo(req, ip, trusted, geoLookup);
+      const bot = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trusted });
+      const rawHost = Array.isArray(req.headers.host) ? "" : String(req.headers.host ?? "");
+      ctx = telemetry.begin({
+        ip,
+        prefix: clientIpPrefix(req, trusted),
+        country: geo.country,
+        lat: geo.lat,
+        lon: geo.lon,
+        city: geo.city,
+        method: String(req.method ?? "GET").slice(0, 12),
+        host: rawHost.slice(0, 120).toLowerCase(),
+        path: rawPath.slice(0, 300),
+        query: qIdx === -1 ? "" : rawUrl.slice(qIdx, qIdx + 300),
+        ua: String(req.headers["user-agent"] ?? "").slice(0, 300),
+        bot: {
+          class: bot.tierOffset >= 2 ? "automated" : bot.tierOffset === 1 ? "suspicious" : "likely_human",
+          signals: bot.signals,
+          ja4: bot.ja4,
+        },
+        synthetic: isSyntheticRequest(req),
+      });
+      const live = ctx;
+      res.once("finish", () => telemetry.finish(live, res.statusCode));
+      res.once("close", () => {
+        if (live.done) return;
+        if (!live.outcome) live.outcome = "error";
+        telemetry.finish(live, res.headersSent ? res.statusCode : 499);
+      });
+    } catch {
+      ctx = null;
+    }
+    return ctx ? reqStore.run(ctx, () => innerHandler(req, res)) : innerHandler(req, res);
+  };
+
+  function topRatePrefixes(nowSec, limit = 12) {
+    const rows = [];
+    for (const [prefix, b] of prefixBuckets) {
+      if (nowSec - b.windowStart >= 60) continue;
+      rows.push({
+        prefix,
+        requests: b.count,
+        unpaid: b.unpaidCount,
+        tier: b.unpaidCount > 120 ? 2 : b.unpaidCount > 30 ? 1 : 0,
+        limited: b.unpaidCount >= activeMaxReqPerMin,
+      });
+    }
+    return rows.sort((a, b) => b.unpaid - a.unpaid || b.requests - a.requests).slice(0, limit);
+  }
+
+  function publicAccessRule(r) {
+    return { id: r.id, target: r.label, kind: r.kind, action: r.action, note: r.note, hits: r.hits, lastHit: r.lastHit, createdAt: r.createdAt };
+  }
+
+  function buildConsoleView(includePrivate, range) {
+    const nowMs = nowFn();
+    const nowSec = Math.floor(nowMs / 1000);
+    const t = telemetry.snapshot({ range, includePrivate });
+    const tier = currentExpressTier(nowSec);
+    const active = totalActiveSlots();
+    const load = maxOriginConcurrent > 0 ? active / maxOriginConcurrent : 0;
+    const queueDepth = activeQueueWaiters.size;
+    const verSat = maxConcurrentVerifications > 0 ? activeVerifications / maxConcurrentVerifications : 0;
+    const health = load >= 0.98 && queueDepth > 0 ? "unhealthy" : load >= 0.7 || queueDepth > 0 || verSat >= 0.9 ? "under_load" : "healthy";
+    const mem = process.memoryUsage();
+    return {
+      version: COUNTERFLARE_VERSION,
+      runtime: `node ${process.version}`,
+      now: nowMs,
+      auth: { authenticated: includePrivate, publicLogs: publicLogs === "redacted" ? "redacted" : "off" },
+      demoTraffic: Boolean(demoTraffic),
+      node: {
+        ownerId,
+        listen: `${host}:${port}`,
+        location: nodeLocation,
+        health,
+        load: Math.round(load * 1000) / 1000,
+        startedAt: telemetry.startedAt,
+        uptimeSec: Math.max(0, Math.round((nowMs - telemetry.startedAt) / 1000)),
+        activeOriginSlots: active,
+        maxOriginConcurrent,
+        activeVerifications,
+        maxConcurrentVerifications,
+        ...(includePrivate
+          ? { memory: { rss: mem.rss, heapUsed: mem.heapUsed }, pid: process.pid, platform: `${process.platform}/${process.arch}` }
+          : {}),
+      },
+      gate: {
+        mode: activeMode,
+        enforcement: activeEnforcement,
+        profile,
+        network: "quai:9",
+        baseAmount: String(baseAmount),
+        expressBaseAmount: String(expressBaseAmount),
+        standardTiers: [0, 1, 2].map((n) => standardAmountForSubnetTier(n)),
+        subnetTierThresholds: [30, 120],
+        expressTier: tier,
+        maxExpressTier,
+        expressAmount: expressWorkAmountForTier(tier),
+        channelAmountWei: channelAmountForTier(tier),
+        epochSec,
+        currentEpoch: Math.floor(nowSec / epochSec),
+        epochExpressSettled,
+        targetExpressPerEpoch,
+        passThroughLimit,
+        sessionTtlSec,
+        maxGrantTtlSec,
+        maxNavigationsPerGrant,
+      },
+      waf: {
+        enabled: activeWafEnabled,
+        rules: WAF_RULES.map((r) => ({
+          id: r.id,
+          category: r.category,
+          description: r.description,
+          enabled: !disabledWafRules.has(r.id),
+          hits: t.rules[r.id] ?? 0,
+        })),
+      },
+      rateLimit: {
+        maxReqPerMin: activeMaxReqPerMin,
+        windowSec: 60,
+        activeBuckets: prefixBuckets.size,
+        ...(includePrivate ? { topPrefixes: topRatePrefixes(nowSec) } : {}),
+      },
+      waitingRoom: {
+        surgePolicy,
+        queueDepth,
+        servingSeq: servingQueueSeq,
+        nextSeq: nextQueueSeq,
+        surgeSince: surgeStartedAtSec || 0,
+        queueTicketTtlSec,
+        queueAbandonMs,
+        pools: {
+          shared: { used: sharedSlotsUsed, limit: standardSlotLimit },
+          express: { used: expressDedicatedUsed, limit: resolvedExpressReserve },
+          trusted: { used: trustedDedicatedUsed, limit: resolvedTrustedReserve },
+        },
+      },
+      routes: {
+        origin: originBase
+          ? { kind: "url", ...(includePrivate ? { url: originBase.href } : { host: originBase.host }) }
+          : { kind: typeof customOriginHandler === "function" ? "custom" : "demo" },
+        ...(includePrivate ? { bypassPrefixes: [...activeBypasses] } : {}),
+        bypassCount: activeBypasses.length,
+        interactiveApiPrefixes: [...interactiveApiPrefixes],
+        meteredApiPrefixes: [...meteredApiPrefixes],
+        expressOnlyApi: Boolean(expressOnlyApi),
+        appSessionCookie: appSessionCookie || "",
+      },
+      bots: { verifyGoodBots: Boolean(verifyGoodBots), trustProxyHeaders: Boolean(trustProxyHeaders), uaMarkers: BOT_UA_MARKERS },
+      stratum: {
+        configured: Boolean(stratumUrl),
+        connected: Boolean(stratumSocket && !stratumSocket.destroyed && !stratumSocket.connecting),
+        hasLiveJob: Boolean(liveStratumTemplate),
+        liveShareAmount: liveStratumAmount > 0n ? String(liveStratumAmount) : "",
+        ...(includePrivate && stratumUrl ? { url: stratumUrl } : {}),
+      },
+      payouts: {
+        payTo: resolvedPayTo,
+        autoGeneratedWallet: wallet.autoGenerated,
+        ...(includePrivate && wallet.walletPath ? { walletPath: wallet.walletPath } : {}),
+        hashesSettled: stats.hashesSettled,
+        proofsSettled: stats.proofsSettled,
+        expressSettled: stats.expressSettled,
+        vouchersSettled: stats.vouchersSettled,
+        sharesQueued: stats.sharesQueued,
+        sharesAccepted: stats.sharesAccepted,
+      },
+      accessRules: includePrivate ? accessRules.map(publicAccessRule) : null,
+      accessRuleCount: accessRules.length,
+      flags: {
+        publicStats: Boolean(publicStats),
+        publicDashboard: Boolean(publicDashboard),
+        allowRemoteAdmin: Boolean(allowRemoteAdmin),
+        trustProxyHeaders: Boolean(trustProxyHeaders),
+        verifyGoodBots: Boolean(verifyGoodBots),
+      },
+      telemetry: t,
+    };
+  }
+
+  // Admin commands are validated as a whole before any of them is applied, so a rejected
+  // request never leaves the policy half-changed. Every applied change lands in the audit log.
+  function applyAdminCommand(cmd, actor) {
+    const fail = (status, error) => ({ status, body: { error } });
+    const ops = [];
+    const audits = [];
+
+    if (cmd.enforcement !== undefined) {
+      if (cmd.enforcement !== "observe" && cmd.enforcement !== "enforce") return fail(400, "invalid_enforcement");
+      ops.push(() => {
+        if (activeEnforcement !== cmd.enforcement) audits.push(["enforcement", `${activeEnforcement} → ${cmd.enforcement}`]);
+        activeEnforcement = cmd.enforcement;
+      });
+    }
+    if (cmd.mode !== undefined) {
+      if (cmd.mode !== "always" && cmd.mode !== "adaptive") return fail(400, "invalid_mode");
+      ops.push(() => {
+        if (activeMode !== cmd.mode) audits.push(["gate_mode", `${activeMode} → ${cmd.mode}`]);
+        activeMode = cmd.mode;
+        stats.mode = cmd.mode;
+      });
+    }
+    if (cmd.addBypass !== undefined) {
+      const bp = String(cmd.addBypass ?? "").trim();
+      const cleanBp = bp.startsWith("=") ? "=" + (normalizeRequestPath(bp.slice(1)) ?? "") : normalizeRequestPath(bp) ?? "";
+      if (!bp.startsWith("/") && !bp.startsWith("=/")) return fail(400, "invalid_bypass_prefix");
+      if (cleanBp === "/" || cleanBp === "" || cleanBp === "=" || bp.includes("..") || /\s/.test(bp) || bp.length > 200) {
+        return fail(400, "root_or_traversal_bypass_forbidden");
+      }
+      if (!activeBypasses.includes(cleanBp) && activeBypasses.length >= 500) return fail(400, "too_many_bypass_prefixes");
+      ops.push(() => {
+        if (!activeBypasses.includes(cleanBp)) {
+          activeBypasses.push(cleanBp);
+          audits.push(["bypass_added", cleanBp]);
+        }
+      });
+    }
+    if (cmd.removeBypass !== undefined) {
+      const rb = String(cmd.removeBypass ?? "");
+      if (!activeBypasses.includes(rb)) return fail(404, "bypass_not_found");
+      ops.push(() => {
+        const idx = activeBypasses.indexOf(rb);
+        if (idx !== -1) {
+          activeBypasses.splice(idx, 1);
+          audits.push(["bypass_removed", rb]);
+        }
+      });
+    }
+    if (cmd.wafEnabled !== undefined) {
+      if (typeof cmd.wafEnabled !== "boolean") return fail(400, "invalid_waf_enabled");
+      ops.push(() => {
+        if (activeWafEnabled !== cmd.wafEnabled) audits.push(["waf", cmd.wafEnabled ? "enabled" : "disabled"]);
+        activeWafEnabled = cmd.wafEnabled;
+      });
+    }
+    if (cmd.wafRule !== undefined) {
+      const id = String(cmd.wafRule?.id ?? "");
+      if (!WAF_RULES.some((r) => r.id === id) || typeof cmd.wafRule?.enabled !== "boolean") return fail(400, "invalid_waf_rule");
+      ops.push(() => {
+        const was = !disabledWafRules.has(id);
+        if (cmd.wafRule.enabled) disabledWafRules.delete(id);
+        else disabledWafRules.add(id);
+        if (was !== cmd.wafRule.enabled) audits.push(["waf_rule", `${id} ${cmd.wafRule.enabled ? "enabled" : "disabled"}`]);
+      });
+    }
+    if (cmd.maxReqPerMin !== undefined) {
+      const n = Number(cmd.maxReqPerMin);
+      if (!Number.isInteger(n) || n < 4 || n > 1_000_000) return fail(400, "invalid_max_req_per_min");
+      ops.push(() => {
+        if (activeMaxReqPerMin !== n) audits.push(["rate_limit", `${activeMaxReqPerMin} → ${n} unpaid req/min per prefix`]);
+        activeMaxReqPerMin = n;
+      });
+    }
+    if (cmd.addAccessRule !== undefined) {
+      const spec = cmd.addAccessRule ?? {};
+      const parsed = parseAccessRuleTarget(spec.target);
+      if (!parsed) return fail(400, "invalid_access_rule_target");
+      if (spec.action !== "block" && spec.action !== "allow") return fail(400, "invalid_access_rule_action");
+      if (accessRules.length >= 500) return fail(400, "too_many_access_rules");
+      if (accessRules.some((r) => r.label === parsed.label && r.action === spec.action)) return fail(409, "access_rule_exists");
+      const note = String(spec.note ?? "").replace(/[\u0000-\u001f]/g, "").slice(0, 80);
+      ops.push(() => {
+        accessRules.push({ ...parsed, id: nextAccessRuleId++, action: spec.action, note, hits: 0, lastHit: 0, createdAt: nowFn() });
+        audits.push(["access_rule_added", `${spec.action} ${parsed.label}${note ? ` (${note})` : ""}`]);
+      });
+    }
+    if (cmd.removeAccessRule !== undefined) {
+      const id = Number(cmd.removeAccessRule);
+      if (!accessRules.some((r) => r.id === id)) return fail(404, "access_rule_not_found");
+      ops.push(() => {
+        const idx = accessRules.findIndex((r) => r.id === id);
+        if (idx !== -1) {
+          const [r] = accessRules.splice(idx, 1);
+          audits.push(["access_rule_removed", `${r.action} ${r.label}`]);
+        }
+      });
+    }
+    if (cmd.location !== undefined) {
+      const loc = cmd.location === null ? null : sanitizeLocation(cmd.location);
+      if (cmd.location !== null && !loc) return fail(400, "invalid_location");
+      ops.push(() => {
+        nodeLocation = loc;
+        audits.push(["node_location", loc ? `${loc.label || "unnamed"} (${loc.lat}, ${loc.lon})` : "cleared"]);
+      });
+    }
+    if (cmd.resetTelemetry !== undefined) {
+      if (cmd.resetTelemetry !== true) return fail(400, "invalid_reset_telemetry");
+      ops.push(() => {
+        telemetry.reset();
+        audits.push(["telemetry_reset", "charts, top lists and request logs cleared"]);
+      });
+    }
+    let wafTest = null;
+    if (cmd.wafTest !== undefined) {
+      const url = String(cmd.wafTest?.url ?? "").slice(0, 4096);
+      const ua = String(cmd.wafTest?.ua ?? "").slice(0, 1024);
+      const body = String(cmd.wafTest?.body ?? "").slice(0, 32768);
+      const all = inspectWaf(url, ua, body);
+      const live = inspectWaf(url, ua, body, disabledWafRules);
+      wafTest = { matchedRule: all.ruleId, blocked: activeWafEnabled && live.blocked, ruleEnabled: all.blocked ? !disabledWafRules.has(all.ruleId) : null };
+    }
+    let classify = null;
+    if (cmd.classifyPath !== undefined) {
+      const norm = normalizeRequestPath(String(cmd.classifyPath ?? "").split("?")[0]);
+      if (!norm) return fail(400, "invalid_path");
+      const bypass = activeBypasses.find((p) => (p.startsWith("=") ? norm === p.slice(1) : norm.startsWith(p))) ?? "";
+      classify = { path: norm, routeClass: classifyRoute(norm), bypass };
+    }
+
+    for (const op of ops) op();
+    for (const [action, detail] of audits) telemetry.audit({ action, detail, actor });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        enforcement: activeEnforcement,
+        mode: activeMode,
+        bypassPrefixes: activeBypasses,
+        wafEnabled: activeWafEnabled,
+        disabledWafRules: [...disabledWafRules],
+        maxReqPerMin: activeMaxReqPerMin,
+        accessRules: accessRules.map(publicAccessRule),
+        location: nodeLocation,
+        ...(wafTest ? { wafTest } : {}),
+        ...(classify ? { classify } : {}),
+      },
+    };
+  }
+
   return {
-    url: `http://${host}:${actualPort}`,
+    handler,
     payTo: resolvedPayTo,
     walletPrivateKey: wallet.privateKey,
     walletPath: wallet.walletPath,
@@ -2375,16 +3248,38 @@ export async function startCounterflareServer({
     stats,
     simulateStateLoss,
     mintFastLaneVoucher,
-    mintAppSessionAssertion: (sub, aud = `${host}:${actualPort}`, ttlSec = 600) =>
+    mintAppSessionAssertion: (sub, aud = `${host}:${port}`, ttlSec = 600) =>
       signAppSessionAssertion(appSessionSecret, {
         sub,
         aud,
         nowSec: Math.floor(nowFn() / 1000),
         ttlSec,
       }),
+    close: async () => {
+      stratumSocket?.destroy();
+    },
+  };
+}
+
+export async function startCounterflareServer(options = {}) {
+  const host = options.host ?? process.env.COUNTERFLARE_HOST ?? "127.0.0.1";
+  const port = Number(options.port ?? process.env.COUNTERFLARE_PORT ?? 8788);
+  const instance = createCounterflareHandler({ ...options, host, port });
+  const server = http.createServer(instance.handler);
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, resolve);
+  });
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  return {
+    ...instance,
+    url: `http://${host}:${actualPort}`,
+    mintAppSessionAssertion: (sub, aud = `${host}:${actualPort}`, ttlSec = 600) =>
+      instance.mintAppSessionAssertion(sub, aud, ttlSec),
     close: () =>
       new Promise((resolve) => {
-        stratumSocket?.destroy();
+        instance.close();
         server.closeAllConnections?.();
         server.close(() => resolve());
       }),

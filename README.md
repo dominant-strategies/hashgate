@@ -23,6 +23,7 @@ Counterflare v1 gives every unauthenticated arrival the same HTTP `402` `accepts
 | **Post-Gate Pattern Filter (WAF Lite)** | **Built (v1 Lite)** | 5 normalized SQLi, XSS, LFI, RCE, and SSRF rules running strictly *after* `402` admission (lightweight filter, not full Coraza CRS). |
 | **Fast-Lane `channel` Vouchers** | **Built (v1 Local-HMAC Sim)** | Public offers explicitly advertise `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`, `settlementMode: "local-hmac-simulation"`, `onChainFunded: false`. Funded on-chain `BandwidthEscrow` / `Qi` redemption is **Roadmap**. |
 | **Auto-TLS & HTTP/3 (`caddy/`)** | **Built (Caddy v2)** | Standalone `caddy/go.mod` submodule + multi-stage `Dockerfile` (`xcaddy`) with Let's Encrypt TLS 1.3, HTTP/3, and `425` `0-RTT` replay guard. |
+| **Admin Console** | **Built (v1)** | Single-file console at `/__counterflare/dashboard`: overview with a dotted globe of request sources, analytics, live access / attack / audit logs, WAF rule toggles + payload tester, rate limits, bot signals, IP/CIDR/country access rules, waiting room, routes & bypass, payouts, and integration snippets. Backed by bounded in-memory telemetry (1-minute buckets for 24 h, HyperLogLog unique IPs, ring-buffer logs) in the Node runtime. |
 | **Multi-ASN Anycast, 2-Hop Tunnels & Slashable CDN** | **Roadmap** | Architectural specification (`DECENTRALIZED-CLOUDFLARE.md`); not yet deployed. L3/L4 volumetric capacity in v1 depends on your host's upstream network. |
 
 ---
@@ -32,12 +33,39 @@ Counterflare v1 gives every unauthenticated arrival the same HTTP `402` `accepts
 ```sh
 npm run build
 npm run demo
-# Protected demo site:   http://127.0.0.1:8788/
-# Loopback admin UI:     http://127.0.0.1:8788/__counterflare/dashboard (Bearer token printed in terminal)
+# Protected demo site:    http://127.0.0.1:8788/
+# Admin console:          http://127.0.0.1:8788/__counterflare/dashboard (loopback only)
+# Signed-in console link: printed in the terminal (…/dashboard#token=<admin token>)
 
 # Optional — run the local Hardware Pass / desk-miner bridge on 127.0.0.1:8402:
 node ./bin/counterflare.mjs miner
 ```
+
+### Admin console
+
+Open the signed-in link the demo prints. The `#token=` fragment never reaches the server: the console moves it into this tab's session storage and removes it from the URL. You can also paste the token from **Sign in**.
+
+The demo also starts **synthetic traffic**, so the console has something to show. A background worker sends real requests through the gate from addresses in `198.18.0.0/15` (reserved for benchmarking), labelled with ~50 countries. The mix is browsers that solve the proof and browse on a session, AI agents paying per call (some with vouchers), scrapers that never pay, AI crawlers, WAF probes, proof replays, and a burst from one /24 every few minutes. Each of these requests is tagged `synthetic` in the logs and can be filtered out. They are trusted only because they come from loopback with a per-process token. Real clients can't forge their IP or country this way.
+
+```sh
+npm run demo -- --no-traffic            # a quiet node, only your own requests
+npm run demo -- --traffic-rate 1        # fewer synthetic visitors per second (default 3); they solve real proofs, so this costs CPU
+npm run demo -- --location "50.11,8.68,Frankfurt"   # pin this node on the globe (or COUNTERFLARE_LOCATION)
+```
+
+Countries come only from trusted edge headers (`CF-IPCountry`, `X-Vercel-IP-Country`, `CloudFront-Viewer-Country`, …), and only with `--trust-proxy-headers`, or from a `geoLookup` you pass to `createCounterflareHandler`. Without either, traffic shows as *Local network* or *Unknown*.
+
+Policy changes made in the console apply immediately and are recorded in the audit trail. They live in memory, so use **Settings → Export running config** to carry them into your startup flags. Telemetry and logs are also in memory and bounded: per-minute buckets for 24 hours, plus the last 2,000 requests and 1,000 security events.
+
+The console's API is open to scripts too:
+
+| Endpoint | Auth | Returns |
+|---|---|---|
+| `GET /__counterflare/stats?view=console&range=30m\|1h\|6h\|24h` | Bearer token (or `publicStats`) | Counters plus the full console view: gate, WAF, rate limits, waiting room, routes, payouts, node and telemetry |
+| `GET /__counterflare/logs?type=access\|security\|audit&q=&country=&outcome=&status=&severity=&synthetic=hide\|only&before=&after=&limit=` | Bearer token (or `publicLogs: "redacted"` for access/security with IPs cut to /16) | Newest-first log entries with cursor paging |
+| `POST /__counterflare/admin` | Bearer token, loopback only unless the handler is created with `allowRemoteAdmin: true` | `enforcement`, `mode`, `addBypass`/`removeBypass`, `wafEnabled`, `wafRule`, `maxReqPerMin`, `addAccessRule`/`removeAccessRule`, `location`, `resetTelemetry`, plus read-only `wafTest` and `classifyPath` |
+
+The console source lives in `ui/` (`console.html`, `console.css`, `js/NN-*.js`). `npm run build` (or `node scripts/build-console.mjs` alone) inlines it into `embedded/dashboard.html`, which the Node runtime serves, and `internal/dashboard/console.html`, which the Go runtime embeds. The Go runtime serves the same console, but it doesn't report telemetry yet, so only basic counters are shown there. The globe's country raster comes from Natural Earth via `world-atlas` and can be regenerated with `scripts/gen-geo-dots.mjs`.
 
 ## License
 

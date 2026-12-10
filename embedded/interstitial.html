@@ -5,65 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Verifying connection · Counterflare</title>
 <!--__X402_OG_META__-->
-<style>
-:root {
---bg: #ffffff; --surface: #f7f8fa; --line: #e2e8f0; --ink: #0f172a; --muted: #64748b;
---accent: #2563eb; --green: #059669; --red: #e11d48;
-color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-:root { --bg: #090d16; --surface: #111827; --line: #1f2937; --ink: #f8fafc; --muted: #94a3b8; --accent: #60a5fa; --green: #34d399; --red: #fb7185; }
-}
-* { box-sizing: border-box; }
-body {
-margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-padding: 24px; background: var(--bg); color: var(--ink);
-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-.card {
-width: 100%; max-width: 410px; padding: 24px; border-radius: 14px;
-background: var(--surface); border: 1px solid var(--line);
-}
-.top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
-.mark {
-padding: 2px 6px; border: 1.75px solid var(--accent); color: var(--accent); border-radius: 5px;
-font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.spinner {
-width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
-border-radius: 50%; animation: spin 0.7s linear infinite;
-}
-.spinner.done { border-color: var(--green); animation: none; background: var(--green); }
-.spinner.err { border-color: var(--red); animation: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
-h1 { margin: 0 0 6px; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
-p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
-.bar { height: 4px; margin-top: 16px; border-radius: 999px; background: var(--line); overflow: hidden; }
-.fill { height: 100%; width: 12%; background: var(--accent); transition: width 120ms ease, background 150ms ease; }
-.meta { margin-top: 10px; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); display: flex; justify-content: space-between; }
-button {
-margin-top: 14px; cursor: pointer; padding: 7px 14px; border-radius: 8px;
-border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font: 600 12.5px inherit;
-}
-</style>
+<style>:root{color-scheme:light dark;--bg:#fbfbfa;--panel:#fff;--line:#e8e6e3;--ink:#1c1917;--muted:#74706b;--accent:#9a5f38;--ok:#0aac23;--bad:#dc3c3d;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}@media (prefers-color-scheme:dark){:root{--bg:#121110;--panel:#1a1917;--line:#2c2926;--ink:#f2efec;--muted:#a19b95;--accent:#c98d5f;--ok:#22c55e;--bad:#f05252}}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;font:14px/1.5 "Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}.card{width:100%;max-width:440px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #1c19170f,0 12px 32px #1c19170d}.top{display:flex;align-items:center;gap:9px;padding:13px 20px;border-bottom:1px solid var(--line);font-weight:650}.top svg{width:24px;height:24px}.tag{margin-left:auto;padding:1px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font:600 11.5px var(--mono)}.in{padding:22px 20px 20px}.host{margin-bottom:4px;color:var(--muted);font:12.5px var(--mono);overflow-wrap:anywhere}.row{display:flex;align-items:center;gap:10px}h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.015em}p{margin:6px 0 0;font-size:13.5px;color:var(--muted)}.spinner{flex:none;width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}.spinner.done{border-color:var(--ok);background:var(--ok);animation:none}.spinner.done::after{content:"";display:block;width:4px;height:8px;margin:1px 0 0 5px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}.spinner.err{border-color:var(--bad);background:var(--bad);animation:none;color:#fff;font:700 11px/14px sans-serif;text-align:center}.spinner.err::after{content:"!"}@keyframes spin{to{transform:rotate(360deg)}}.bar{height:6px;margin-top:20px;border-radius:99px;background:var(--line);overflow:hidden}.fill{height:100%;width:12%;border-radius:99px;background:var(--accent);transition:width .12s ease,background .15s ease}.meta{display:flex;justify-content:space-between;gap:12px;margin-top:10px;color:var(--muted);font:11.5px var(--mono)}button{margin-top:16px;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font:inherit;font-weight:600;cursor:pointer}@media (max-width:420px){h1{font-size:17px}}footer{max-width:440px;text-align:center;color:var(--muted);font-size:12.5px}a{color:inherit}</style>
 </head>
 <body>
 <main class="card" role="status" aria-live="polite">
 <div class="top">
-<span class="brand"><span class="mark">402</span>Counterflare</span>
-<span id="spin" class="spinner"></span>
+<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#07130F"/><path fill="#25D488" d="M14 4h4v4h-4zM14 24h4v4h-4z"/><path fill="#F45CA5" d="M9 9h4v4H9z"/><path fill="#3EE79B" d="M19 9h4v4h-4z"/><path fill="#E84992" d="M4 14h4v4H4z"/><path fill="#fff" d="M14 14h4v4h-4z"/><path fill="#4E8DFF" d="M24 14h4v4h-4z"/><path fill="#B56BFF" d="M9 19h4v4H9z"/><path fill="#6E85FF" d="M19 19h4v4h-4z"/></svg>
+Counterflare<span class="tag">HTTP 402</span>
 </div>
-<h1 id="title">Verifying your connection…</h1>
-<p id="desc">Completing an automatic proof-of-work check—no CAPTCHA, account, or tracking cookies.</p>
+<div class="in">
+<div class="host" id="host"></div>
+<div class="row"><span id="spin" class="spinner"></span><h1 id="title">Verifying your connection…</h1></div>
+<p id="desc">Your browser is doing a short proof of work instead of a CAPTCHA. This usually takes about a second.</p>
 <div class="bar"><div id="fill" class="fill"></div></div>
 <div class="meta">
 <span id="meta-left">Starting WebAssembly worker…</span>
 <span id="meta-right"></span>
 </div>
 <button id="retry-btn" hidden>Try again</button>
-<noscript><p style="margin-top:12px;"><a href="/__counterflare/no-wasm">Continue via low-rate queue (no JS/WASM) →</a></p></noscript>
+<noscript><p><a href="/__counterflare/no-wasm">JavaScript is off. Continue through the low-rate queue →</a></p></noscript>
+</div>
 </main>
+<footer>Protected by Counterflare. No account, no tracking cookies.</footer>
 <script id="x402-challenge" type="application/json">__X402_CHALLENGE_JSON__</script>
 <script type="module">
 const WASM_B64 = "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";
@@ -183,22 +146,6 @@ return candidate;
 }
 }
 throw new Error("No work offer within allowed client budget");
-}
-async function solveViaLocalMiner(offer, localMinerUrl = "http://127.0.0.1:8402", fetchImpl = globalThis.fetch, minerToken = "") {
-const base = String(localMinerUrl).replace(/[/]+$/, "");
-const headers = { "content-type": "application/json" };
-if (minerToken) headers["authorization"] = "Bearer " + minerToken;
-const res = await fetchImpl(base + "/solve", {
-method: "POST",
-headers,
-body: JSON.stringify({ offer }),
-targetAddressSpace: "loopback",
-});
-const data = await res.json();
-if (!res.ok || !data?.solution) {
-throw new Error(data?.error || ("Local miner HTTP " + res.status));
-}
-return { solution: data.solution, guesses: data.guesses ?? 0, device: data.device };
 }
 const WORKER_SCRIPT = `
 let wasmPromise;
@@ -361,72 +308,8 @@ timeHex,
 }
 });
 }
-async function counterflareFetch(input, init = {}, options = {}) {
-const fetchImpl = options.fetch ?? globalThis.fetch;
-const first = await fetchImpl(input, init);
-if (first.status !== 402) return first;
-const header = first.headers.get("payment-required");
-if (!header) return first;
-const required = decodeBase64Json(header);
-const started = Date.now();
-// Optional Qi / QUAI channel fast-lane voucher if provided by caller
-if (options.fastLaneVoucher) {
-const fastOffer = required.accepts?.find((a) => a?.scheme === "channel" || a?.scheme === "exact");
-if (fastOffer) {
-const paymentSignature = encodeBase64Json({
-x402Version: 2,
-...(required.resource ? { resource: required.resource } : {}),
-accepted: fastOffer,
-payload: { voucher: options.fastLaneVoucher },
-});
-const headers = new Headers(init.headers ?? {});
-headers.set("PAYMENT-SIGNATURE", paymentSignature);
-const paid = await fetchImpl(input, { ...init, headers });
-options.onSettled?.({
-scheme: fastOffer.scheme,
-asset: fastOffer.asset,
-amount: fastOffer.amount,
-guesses: 0,
-elapsedMs: Date.now() - started,
-});
-return paid;
-}
-}
-const wantExpress = Boolean(options.preferExpress || options.localMinerUrl);
-const effectiveMaxPrice =
-options.maxPrice ??
-(wantExpress ? { "quai/scrypt-v1": 16_777_216, "quai/sha256d-v1": 1_073_741_824 } : DEFAULT_MAX_PRICE);
-const offer = selectWorkOffer(required, effectiveMaxPrice, wantExpress ? "express" : "standard");
-const { solution, guesses } = options.localMinerUrl
-? await solveViaLocalMiner(offer, options.localMinerUrl, fetchImpl, options.localMinerToken || "")
-: await solveWorkOffer(offer, {
-maxMilliseconds: options.maxMilliseconds ?? 15000,
-workers: options.workers,
-onProgress: options.onProgress,
-signal: init.signal,
-externalSolver: options.externalSolver,
-});
-const paymentSignature = encodeBase64Json({
-x402Version: 2,
-...(required.resource ? { resource: required.resource } : {}),
-accepted: offer,
-payload: { solution },
-});
-const headers = new Headers(init.headers ?? {});
-headers.set("PAYMENT-SIGNATURE", paymentSignature);
-const paid = await fetchImpl(input, { ...init, headers });
-options.onSettled?.({
-scheme: "work",
-lane: offer.extra.lane ?? "standard",
-profile: offer.extra.profile,
-amount: Number(offer.amount),
-guesses,
-elapsedMs: Date.now() - started,
-});
-return paid;
-}
-const x402Fetch = counterflareFetch;
 const $ = (id) => document.getElementById(id);
+$("host").textContent = location.host;
 async function loadChallenge() {
 const inline = $("x402-challenge")?.textContent?.trim();
 if (inline && !inline.startsWith("__X402_")) return JSON.parse(inline);
@@ -451,6 +334,7 @@ $("retry-btn").hidden = true;
 $("spin").className = "spinner";
 $("title").textContent = "Verifying your connection…";
 $("fill").style.width = "15%";
+$("fill").style.background = "";
 try {
 const required = await loadChallenge();
 const offer = selectWorkOffer(required);
@@ -498,7 +382,7 @@ throw new Error("Verification returned HTTP " + paid.status);
 }
 const ms = Math.round(performance.now() - started);
 $("fill").style.width = "100%";
-$("fill").style.background = "var(--green)";
+$("fill").style.background = "var(--ok)";
 $("spin").className = "spinner done";
 $("title").textContent = "Verified";
 $("desc").textContent = "Opening page…";
@@ -512,6 +396,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) runU
 return;
 }
 $("spin").className = "spinner err";
+$("fill").style.background = "var(--bad)";
+$("meta-left").textContent = "Stopped";
 $("title").textContent = "Verification paused";
 $("desc").textContent = err instanceof Error ? err.message : String(err);
 $("retry-btn").hidden = false;
