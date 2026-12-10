@@ -1,0 +1,5 @@
+[package]
+name = "x402-solver-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency no_std SHA-256d and Scrypt (1024,1,1) solver for canonical x402 work challenges"
