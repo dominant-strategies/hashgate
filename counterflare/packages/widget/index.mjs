@@ -428,32 +428,32 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
     if (!this._box) {
       this._box = document.createElement("div");
       this._box.style.cssText =
-        "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font:500 13px/1.35 system-ui,-apple-system,sans-serif;max-width:340px;user-select:none;";
+        "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--line-2,#cbd5e1);background:var(--panel-2,#f8fafc);color:var(--ink,#0f172a);font:500 13px/1.35 system-ui,-apple-system,sans-serif;max-width:340px;user-select:none;";
       this.prepend(this._box);
     }
     const icon =
       state === "verified"
-        ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#059669;color:#fff;font-size:12px;font-weight:700;">✓</span>'
+        ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ok,#059669);color:#fff;font-size:12px;font-weight:700;">✓</span>'
         : state === "solving"
-          ? '<span style="display:inline-block;width:18px;height:18px;border:2px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:cfwspin 0.7s linear infinite;"></span>'
+          ? '<span style="display:inline-block;width:18px;height:18px;border:2px solid var(--line-2,#cbd5e1);border-top-color:var(--focus,#2563eb);border-radius:50%;animation:cfwspin 0.7s linear infinite;"></span>'
           : state === "error"
-            ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#e11d48;color:#fff;font-size:12px;font-weight:700;">!</span>'
-            : '<span style="display:inline-block;width:18px;height:18px;border-radius:5px;border:1.8px solid #64748b;cursor:pointer;"></span>';
+            ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--bad,#e11d48);color:#fff;font-size:12px;font-weight:700;">!</span>'
+            : '<span style="display:inline-block;width:18px;height:18px;border-radius:5px;border:1.8px solid var(--muted,#64748b);cursor:pointer;"></span>';
     const label =
       state === "verified"
-        ? `<div><div style="font-weight:650;color:#059669;">Verified</div><div style="font-size:11px;color:#64748b;">${detail || "Zero-CAPTCHA proof complete"}</div></div>`
+        ? `<div><div style="font-weight:650;color:var(--ok-ink,#059669);">Verified</div><div style="font-size:11px;color:var(--muted,#64748b);">${detail || "Zero-CAPTCHA proof complete"}</div></div>`
         : state === "solving"
-          ? `<div><div style="font-weight:600;">Checking connection…</div><div style="font-size:11px;color:#64748b;">${detail || "Running WebAssembly proof"}</div></div>`
+          ? `<div><div style="font-weight:600;">Checking connection…</div><div style="font-size:11px;color:var(--muted,#64748b);">${detail || "Running WebAssembly proof"}</div></div>`
           : state === "error"
-            ? `<div><div style="font-weight:600;color:#e11d48;">Check paused</div><div style="font-size:11px;color:#64748b;">Click to retry</div></div>`
-            : `<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:#64748b;">Click for zero-puzzle check</div></div>`;
+            ? `<div><div style="font-weight:600;color:var(--bad-ink,#e11d48);">Check paused</div><div style="font-size:11px;color:var(--muted,#64748b);">Click to retry</div></div>`
+            : `<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:var(--muted,#64748b);">Click for zero-puzzle check</div></div>`;
 
     this._box.innerHTML = `
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
       <div style="display:flex;align-items:center;gap:10px;">${icon}${label}</div>
       <div style="text-align:right;line-height:1.15;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:#2563eb;">COUNTERFLARE</div>
-        <div style="font-size:9.5px;color:#94a3b8;">No tracking</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">COUNTERFLARE</div>
+        <div style="font-size:9.5px;color:var(--faint,#94a3b8);">No tracking</div>
       </div>
     `;
     this._box.onclick = () => {

@@ -1,0 +1,15 @@
+{
+  "name": "antiflare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Counterflare HTTP 402 proof-of-work gate, priority Waiting Room, SDK suite, and standalone product website.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node ./counterflare-site/src/server.mjs",
+    "test": "node --test ./counterflare/test/counterflare.test.mjs ./counterflare-site/test/site.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

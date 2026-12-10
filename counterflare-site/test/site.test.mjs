@@ -1,12 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITE_PAGES } from "../src/pages.mjs";
-import { parseSiteCliArgs, startSiteServer } from "../src/server.mjs";
+import { createSiteHandler, parseSiteCliArgs, startSiteServer } from "../src/server.mjs";
+import vercelRootHandler, { config as vercelApiConfig, restoreVercelRequestUrl } from "../api/index.mjs";
+import {
+  counterflareFetch,
+  decodeBase64Json,
+  encodeBase64Json,
+  selectWorkOffer,
+  solveWorkOffer,
+} from "../vendor/counterflare-fetch.mjs";
 
 function loadPlaywright() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -250,4 +259,171 @@ test("counterflare-site E2E: every page, globe hero, menus, arena, playground, p
   await page.goto(`${site.url}/docs`, { waitUntil: "domcontentloaded" });
   assert.match((await page.textContent("h1")) ?? "", /Counterflare documentation/);
   assert.deepEqual(pageErrors, []);
+});
+
+test("Vercel serverless readiness: rewrite URL restoration, WAF raw query preservation, and cross-instance stateless 402 settlement", async (t) => {
+  assert.equal(vercelApiConfig?.api?.bodyParser, false);
+  const monorepoRootApi = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../api/index.mjs");
+  if (existsSync(monorepoRootApi)) {
+    const rootMod = await import(monorepoRootApi);
+    assert.equal(rootMod.default, vercelRootHandler);
+    assert.equal(rootMod.restoreVercelRequestUrl, restoreVercelRequestUrl);
+  }
+
+  // 1. Unit-verify `restoreVercelRequestUrl` across root, nested routes, encoded slashes, smuggled `?`, and raw WAF payloads
+  assert.equal(restoreVercelRequestUrl("/api/index?__cf_path=/"), "/");
+  assert.equal(restoreVercelRequestUrl("/api/index?__cf_path=/docs"), "/docs");
+  assert.equal(restoreVercelRequestUrl("/api/index?__cf_path=/products/paid-apis"), "/products/paid-apis");
+  assert.equal(restoreVercelRequestUrl("/api/index?__cf_path=/products%2Fpaid-apis"), "/products/paid-apis");
+  assert.equal(restoreVercelRequestUrl("/api/index?__cf_path=/foo%3Fadmin=1"), "/foo%3Fadmin=1");
+  assert.equal(
+    restoreVercelRequestUrl("/api/index?__cf_path=/sandbox/waf-test&id=1'%20OR%20'1'='1"),
+    "/sandbox/waf-test?id=1'%20OR%20'1'='1",
+  );
+  assert.equal(
+    restoreVercelRequestUrl("/api/index?q=%3Cscript%3Ealert(1)%3C/script%3E&__cf_path=/sandbox/waf-test"),
+    "/sandbox/waf-test?q=%3Cscript%3Ealert(1)%3C/script%3E",
+  );
+
+  // 2. Simulate Vercel edge catch-all rewrite (`/(.*) -> /api/index?__cf_path=/$1`) + `x-forwarded-*` headers
+  const rewriteSrv = http.createServer((req, res) => {
+    const raw = req.url ?? "/";
+    const q = raw.indexOf("?");
+    const p = q === -1 ? raw : raw.slice(0, q);
+    const qs = q === -1 ? "" : raw.slice(q + 1);
+    req.url = `/api/index?__cf_path=${p}${qs ? `&${qs}` : ""}`;
+    req.headers["x-forwarded-host"] = "demo.counterflare.vercel.app";
+    req.headers["x-forwarded-proto"] = "https";
+    vercelRootHandler(req, res);
+  });
+  await new Promise((resolve) => rewriteSrv.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => rewriteSrv.close(() => resolve())));
+  const rewriteBase = `http://127.0.0.1:${rewriteSrv.address().port}`;
+
+  const homeHtml = await (await fetch(`${rewriteBase}/`, { headers: { accept: "text/html" } })).text();
+  assert.match(homeHtml, /https:\/\/demo\.counterflare\.vercel\.app\//);
+  const sitemapXml = await (await fetch(`${rewriteBase}/sitemap.xml`)).text();
+  assert.match(sitemapXml, /<loc>https:\/\/demo\.counterflare\.vercel\.app\/sandbox<\/loc>/);
+
+  // Public read-only dashboard works on Vercel demo, while mutating admin API stays locked down
+  assert.equal((await fetch(`${rewriteBase}/__counterflare/dashboard`)).status, 200);
+  const adminAttempt = await fetch(`${rewriteBase}/__counterflare/admin`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ enforcement: "observe" }),
+  });
+  assert.ok(adminAttempt.status === 401 || adminAttempt.status === 403);
+
+  // Raw SQLi query survives Vercel rewrite and is caught post-gate by WAF Lite
+  const wafRes = await counterflareFetch(`${rewriteBase}/sandbox/waf-test?id=1'%20OR%20'1'='1`, {
+    headers: { accept: "application/json" },
+  });
+  assert.equal(wafRes.status, 403);
+  assert.equal((await wafRes.json()).rule, "OWASP-942100-SQLI");
+
+  // 3. Multi-instance stateless serverless simulation: challenge on Instance A -> settle on Instance B -> roam back to Instance A
+  const sharedHost = "serverless.counterflare.vercel.app";
+  const instanceA = createSiteHandler({ secretSeed: "vercel-multi-instance-test-seed" });
+  const instanceB = createSiteHandler({ secretSeed: "vercel-multi-instance-test-seed" });
+  const srvA = http.createServer((req, res) => {
+    req.headers.host = sharedHost;
+    instanceA.handler(req, res);
+  });
+  const srvB = http.createServer((req, res) => {
+    req.headers.host = sharedHost;
+    instanceB.handler(req, res);
+  });
+  await Promise.all([
+    new Promise((resolve) => srvA.listen(0, "127.0.0.1", resolve)),
+    new Promise((resolve) => srvB.listen(0, "127.0.0.1", resolve)),
+  ]);
+  t.after(async () => {
+    await Promise.all([
+      new Promise((resolve) => srvA.close(() => resolve())),
+      new Promise((resolve) => srvB.close(() => resolve())),
+      instanceA.close(),
+      instanceB.close(),
+    ]);
+  });
+  const urlA = `http://127.0.0.1:${srvA.address().port}`;
+  const urlB = `http://127.0.0.1:${srvB.address().port}`;
+
+  // 3a. Work 402 minted by Instance A -> settled on sibling Instance B -> roaming `x402_access` cookie honored by Instance A
+  const chalA = await fetch(`${urlA}/sandbox/protected-page`, { headers: { accept: "application/json", "user-agent": "VercelTestBrowser/1.0" } });
+  assert.equal(chalA.status, 402);
+  const reqObjA = decodeBase64Json(chalA.headers.get("payment-required"));
+  const workOfferA = selectWorkOffer(reqObjA);
+  const solvedA = await solveWorkOffer(workOfferA);
+  const paySigA = encodeBase64Json({
+    x402Version: 2,
+    resource: reqObjA.resource,
+    accepted: workOfferA,
+    payload: { solution: solvedA.solution },
+  });
+
+  const settleB = await fetch(`${urlB}/sandbox/protected-page`, {
+    headers: {
+      accept: "application/json",
+      "user-agent": "VercelTestBrowser/1.0",
+      "payment-signature": paySigA,
+    },
+  });
+  assert.equal(settleB.status, 200);
+  const cookieFromB = (settleB.headers.get("set-cookie") ?? "").split(";")[0];
+  assert.match(cookieFromB, /^x402_access=/);
+
+  const roamBackToA = await fetch(`${urlA}/sandbox/protected-page`, {
+    headers: {
+      accept: "application/json",
+      "user-agent": "VercelTestBrowser/1.0",
+      cookie: cookieFromB,
+    },
+  });
+  assert.equal(roamBackToA.status, 200);
+  assert.equal((await roamBackToA.json()).unlocked, true);
+
+  // 3b. Form challenge minted on Instance A -> solved & exchanged on Instance B -> redeemed on Instance A
+  const formChalA = await fetch(`${urlA}/__counterflare/challenge`, { headers: { accept: "application/json" } });
+  assert.equal(formChalA.status, 402);
+  const formReqObj = decodeBase64Json(formChalA.headers.get("payment-required"));
+  const formOffer = selectWorkOffer(formReqObj);
+  const formSolved = await solveWorkOffer(formOffer);
+  const formSettleB = await fetch(`${urlB}/__counterflare/challenge`, {
+    headers: {
+      accept: "application/json",
+      "payment-signature": encodeBase64Json({
+        x402Version: 2,
+        resource: formReqObj.resource,
+        accepted: formOffer,
+        payload: { solution: formSolved.solution },
+      }),
+    },
+  });
+  assert.equal(formSettleB.status, 200);
+  const { token: x402_verify } = await formSettleB.json();
+  assert.ok(x402_verify);
+
+  const formVerifyA = await fetch(`${urlA}/__counterflare/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token: x402_verify, expectedHost: sharedHost }),
+  });
+  assert.equal(formVerifyA.status, 200);
+  assert.equal((await formVerifyA.json()).success, true);
+
+  // 3c. Demo voucher minted on Instance A -> spent on Instance B
+  const mintA = await fetch(`${urlA}/sandbox/mint-demo-voucher`, { method: "POST" });
+  assert.equal(mintA.status, 200);
+  const { voucher } = await mintA.json();
+  const voucherPaidB = await counterflareFetch(
+    `${urlB}/sandbox/api/search`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ query: "cross-instance vercel voucher" }),
+    },
+    { fastLaneVoucher: voucher },
+  );
+  assert.equal(voucherPaidB.status, 200);
+  assert.equal((await voucherPaidB.json()).ok, true);
 });

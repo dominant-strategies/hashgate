@@ -14,7 +14,22 @@ npm start
 npm start -- -p 8080
 ```
 
-## Run Browser E2E Tests
+## Deploy to Vercel (Zero-Config)
+
+`counterflare-site` runs out of the box on **Vercel Static Edge CDN + Node.js Serverless Functions** with zero external database or writable disk dependencies:
+
+- **Option A — Import the monorepo root (`.`):** Import `0xalank/antiflare` in Vercel with default settings (`Root Directory: .`). Root [`vercel.json`](../vercel.json) and [`api/index.mjs`](../api/index.mjs) serve static assets from `counterflare-site/public/` at the edge and route dynamic pages, SEO feeds, and live HTTP `402` `/sandbox/*` + `/__counterflare/*` endpoints through the serverless handler.
+- **Option B — Set `Root Directory` to `counterflare-site`:** Set Vercel Project `Root Directory` to `counterflare-site` (or run `npx vercel --prod` inside `counterflare-site/`). [`counterflare-site/vercel.json`](vercel.json) and [`counterflare-site/api/index.mjs`](api/index.mjs) configure everything automatically.
+
+### Optional Vercel Environment Variables
+
+| Variable | Purpose |
+|---|---|
+| `COUNTERFLARE_SECRET` | Seed used to derive deterministic HMAC keys (`cookieSecret`, `offerSecret`, `formTokenSecret`, `queueSecret`, `fastLaneSecret`) across serverless instances (defaults to `VERCEL_GIT_COMMIT_SHA` or demo seed). |
+| `COUNTERFLARE_PAY_TO` | Quai Cyprus-1 `0x00...` payout address advertised in sandbox `402` challenges (defaults to a public Cyprus-1 demo address). |
+| `PUBLIC_SITE_URL` | Canonical origin (e.g. `https://counterflare.dev`) used in `<link rel="canonical">`, OpenGraph URLs, `/robots.txt`, and `/sitemap.xml` (auto-detected from `x-forwarded-proto` + `x-forwarded-host` if unset). |
+
+## Run Browser & Serverless E2E Tests
 
 ```sh
 npm test

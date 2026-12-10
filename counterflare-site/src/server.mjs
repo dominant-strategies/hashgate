@@ -1,7 +1,9 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assessBotSignals, startCounterflareServer } from "../vendor/counterflare-core.mjs";
+import { assessBotSignals, createCounterflareHandler, startCounterflareServer } from "../vendor/counterflare-core.mjs";
 import { counterflareFetch } from "../vendor/counterflare-fetch.mjs";
 import { startLocalMinerBridge } from "../vendor/miner-bridge.mjs";
 import * as initialPages from "./pages.mjs";
@@ -10,10 +12,12 @@ const { SITE_PAGES } = initialPages;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pagesFile = path.join(here, "pages.mjs");
 const iconsFile = path.join(here, "icons.mjs");
+const isServerlessProd = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
 let cachedPagesMod = initialPages;
-let cachedPagesStamp = `${statSync(pagesFile).mtimeMs}:${statSync(iconsFile).mtimeMs}`;
+let cachedPagesStamp = isServerlessProd ? "prod" : `${statSync(pagesFile).mtimeMs}:${statSync(iconsFile).mtimeMs}`;
 
 async function loadLivePages() {
+  if (isServerlessProd) return initialPages;
   try {
     const stamp = `${statSync(pagesFile).mtimeMs}:${statSync(iconsFile).mtimeMs}`;
     if (stamp !== cachedPagesStamp) {
@@ -48,23 +52,57 @@ function resolveSiteOrigin(req, fallbackHost, fallbackPort) {
   return `${proto}://${hostHeader}`;
 }
 
-export async function startSiteServer({
+const DEFAULT_DEMO_PAY_TO = "0x007f5ac8d9d06a27565172cb75f8e5589074f8e4";
+
+function deriveDemoSubkey(seed, label) {
+  return createHmac("sha256", seed).update(`counterflare-site|${label}`).digest();
+}
+
+export function createSiteHandler({
   host = process.env.HOST ?? "127.0.0.1",
   port = Number(process.env.PORT ?? 4020),
+  secretSeed =
+    process.env.COUNTERFLARE_SECRET ??
+    process.env.COUNTERFLARE_COOKIE_SECRET ??
+    process.env.VERCEL_GIT_COMMIT_SHA ??
+    "counterflare-site-public-sandbox-demo-v1",
 } = {}) {
   let voucherSeq = 0;
+
+  // Deterministic derived secrets allow multi-instance serverless deployments (e.g. Vercel) to
+  // verify offers, cookies, form tokens, and demo vouchers seamlessly across sibling instances
+  // with zero filesystem writes and zero external state dependencies.
+  const cookieSecret = deriveDemoSubkey(secretSeed, "cookie");
+  const offerSecret = deriveDemoSubkey(secretSeed, "offer");
+  const formTokenSecret = deriveDemoSubkey(secretSeed, "form");
+  const queueSecret = deriveDemoSubkey(secretSeed, "queue");
+  const fastLaneSecret = deriveDemoSubkey(secretSeed, "fastlane");
+  const extraNonce1 = deriveDemoSubkey(secretSeed, "extranonce1").subarray(0, 4).toString("hex");
 
   // The standalone site runs directly inside Counterflare itself:
   // - Public marketing pages (/, /docs, /styles.css, /app.js, /figures/*) and sandbox simulation helpers are bypassed for instant page load
   // - /sandbox/protected-page, /sandbox/api/search, /sandbox/waf-test, and /__counterflare/* run the REAL Counterflare 1-7 gate!
-  const cf = await startCounterflareServer({
+  const cf = createCounterflareHandler({
     host,
     port,
+    ownerId: "cf-site-pop",
+    payTo: process.env.COUNTERFLARE_PAY_TO || DEFAULT_DEMO_PAY_TO,
+    walletPath: "",
     baseAmount: 256n,
     mode: "always",
     enforcement: "enforce",
     publicStats: true,
+    publicDashboard: true,
+    // Visitors can browse the console's request logs read-only; client IPs are truncated to /16.
+    publicLogs: "redacted",
+    trustProxyHeaders: Boolean(process.env.VERCEL) || process.env.COUNTERFLARE_TRUST_PROXY_HEADERS === "1",
     maxReqPerMin: 600,
+    cookieSecret,
+    offerSecret,
+    formTokenSecret,
+    queueSecret,
+    fastLaneSecret,
+    extraNonce1,
     bypassPrefixes: [
       "=/",
       "/docs",
@@ -215,9 +253,9 @@ export async function startSiteServer({
 
       if (u.pathname === "/sandbox/mint-demo-voucher" && req.method === "POST") {
         voucherSeq++;
-        const cum = (BigInt(voucherSeq) * 1000000000000000n).toString();
-        const voucher = cf.mintFastLaneVoucher("site-demo-channel", cum);
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        const demoChannelId = `site-demo-${Date.now().toString(36)}-${voucherSeq.toString(36)}-${randomBytes(3).toString("hex")}`;
+        const voucher = cf.mintFastLaneVoucher(demoChannelId, "1000000000000000");
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
         res.end(
           JSON.stringify({
             voucher,
@@ -253,6 +291,8 @@ export async function startSiteServer({
         // Blast 220 unpaid scraper arrivals from one /24 subnet while proving another /24 phone stays at 1x (zero phone lockout!)
         const isolated = await startCounterflareServer({
           port: 0,
+          payTo: cf.payTo,
+          walletPath: "",
           baseAmount: 512n,
           mode: "always",
           maxReqPerMin: 1000,
@@ -317,6 +357,8 @@ export async function startSiteServer({
         const miner = await startLocalMinerBridge({ port: 0, maxAmountScrypt: 262_144n });
         const roomServer = await startCounterflareServer({
           port: 0,
+          payTo: cf.payTo,
+          walletPath: "",
           baseAmount: 128n,
           expressBaseAmount: 1024n,
           maxOriginConcurrent: 5,
@@ -414,6 +456,31 @@ export async function startSiteServer({
   });
 
   return cf;
+}
+
+export async function startSiteServer({
+  host = process.env.HOST ?? "127.0.0.1",
+  port = Number(process.env.PORT ?? 4020),
+  secretSeed,
+} = {}) {
+  const instance = createSiteHandler({ host, port, ...(secretSeed ? { secretSeed } : {}) });
+  const server = http.createServer(instance.handler);
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, resolve);
+  });
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  return {
+    ...instance,
+    url: `http://${host}:${actualPort}`,
+    close: () =>
+      new Promise((resolve) => {
+        instance.close();
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      }),
+  };
 }
 
 export function parseSiteCliArgs(argv = process.argv.slice(2), env = process.env, defaultPort = 4020) {

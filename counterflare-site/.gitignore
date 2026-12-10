@@ -1,5 +1,7 @@
 node_modules/
+.vercel/
 .local/
+.counterflare-wallet.json
 *.log
 *.pid
 .DS_Store

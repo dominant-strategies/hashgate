@@ -29,20 +29,24 @@ Counterflare protects websites and APIs without CAPTCHAs, IP blocklists, or hand
 cd counterflare
 npm run build
 npm run demo
-# Protected demo site:   http://127.0.0.1:8788/
-# Loopback admin UI:     http://127.0.0.1:8788/__counterflare/dashboard (Bearer token printed in terminal)
+# Protected demo site:    http://127.0.0.1:8788/
+# Admin console:          http://127.0.0.1:8788/__counterflare/dashboard (loopback only)
+# Signed-in console link: printed in the terminal (…/dashboard#token=<admin token>)
+# Synthetic demo traffic flows through the gate so the console has data; pass --no-traffic to turn it off.
 
 # Optional — run the opt-in paired Hardware Pass / desk-miner bridge on 127.0.0.1:8402:
 node ./bin/counterflare.mjs miner
 ```
 
-### 2. Run the Standalone Product Website & Live Sandbox
+### 2. Run or Deploy the Standalone Product Website & Live Sandbox
 
 ```sh
 cd counterflare-site
 npm start
 # Live at http://127.0.0.1:4020 (or pass `-p 8080`)
 ```
+
+**Deploy to Vercel:** Import this repository into Vercel with **zero configuration**—works whether Vercel's `Root Directory` is left at `.` (via root [`vercel.json`](vercel.json) + [`api/index.mjs`](api/index.mjs)) or set to `counterflare-site` (via [`counterflare-site/vercel.json`](counterflare-site/vercel.json)). Optional environment variables: `COUNTERFLARE_SECRET`, `COUNTERFLARE_PAY_TO`, and `PUBLIC_SITE_URL`.
 
 ### 3. Run the Test Suites
 

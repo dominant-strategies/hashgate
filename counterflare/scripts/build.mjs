@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { buildConsole } from "./build-console.mjs";
 import { compileSolverWasm } from "./compile-wasm.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -460,7 +461,24 @@ writeFileSync(
   ) + "\n",
 );
 
-// 3. Build self-contained <23 KB HTML 402 interstitial (embedded/interstitial.html)
+// 3. Build self-contained <24 KB HTML 402 interstitial (embedded/interstitial.html)
+// The page only solves its own challenge, so it inlines the solver without the API-client helpers
+// (solveViaLocalMiner, counterflareFetch, x402Fetch) that packages/fetch exports.
+function withoutTopLevel(src, startMarker, endMarker) {
+  const from = src.indexOf(startMarker);
+  const to = endMarker ? src.indexOf(endMarker, from) : src.length;
+  assert.ok(from > 0 && to > from, `interstitial solver: cannot strip ${startMarker}`);
+  return src.slice(0, from) + src.slice(to);
+}
+const INTERSTITIAL_SOLVER_JS = withoutTopLevel(
+  withoutTopLevel(SHARED_SOLVER_JS, "export async function counterflareFetch(", null),
+  "export async function solveViaLocalMiner(",
+  "const WORKER_SCRIPT = ",
+)
+  .replace(/^export /gm, "")
+  .replace(/^[ \t]+/gm, "")
+  .replace(/\n{2,}/g, "\n");
+assert.ok(!/solveViaLocalMiner|counterflareFetch/.test(INTERSTITIAL_SOLVER_JS), "interstitial solver still has API-client helpers");
 const INTERSTITIAL_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -470,68 +488,70 @@ const INTERSTITIAL_HTML = `<!doctype html>
   <!--__X402_OG_META__-->
   <style>
     :root {
-      --bg: #ffffff; --surface: #f7f8fa; --line: #e2e8f0; --ink: #0f172a; --muted: #64748b;
-      --accent: #2563eb; --green: #059669; --red: #e11d48;
       color-scheme: light dark;
+      --bg: #fbfbfa; --panel: #fff; --line: #e8e6e3; --ink: #1c1917; --muted: #74706b;
+      --accent: #9a5f38; --ok: #0aac23; --bad: #dc3c3d;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #090d16; --surface: #111827; --line: #1f2937; --ink: #f8fafc; --muted: #94a3b8; --accent: #60a5fa; --green: #34d399; --red: #fb7185; }
+      :root { --bg: #121110; --panel: #1a1917; --line: #2c2926; --ink: #f2efec; --muted: #a19b95; --accent: #c98d5f; --ok: #22c55e; --bad: #f05252; }
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      padding: 24px; background: var(--bg); color: var(--ink);
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      padding: 24px; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
+      font: 14px/1.5 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
-    .card {
-      width: 100%; max-width: 410px; padding: 24px; border-radius: 14px;
-      background: var(--surface); border: 1px solid var(--line);
-    }
-    .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
-    .mark {
-      padding: 2px 6px; border: 1.75px solid var(--accent); color: var(--accent); border-radius: 5px;
-      font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .spinner {
-      width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
-      border-radius: 50%; animation: spin 0.7s linear infinite;
-    }
-    .spinner.done { border-color: var(--green); animation: none; background: var(--green); }
-    .spinner.err { border-color: var(--red); animation: none; }
+    .card { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px #1c19170f, 0 12px 32px #1c19170d; }
+    .top { display: flex; align-items: center; gap: 9px; padding: 13px 20px; border-bottom: 1px solid var(--line); font-weight: 650; }
+    .top svg { width: 24px; height: 24px; }
+    .tag { margin-left: auto; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font: 600 11.5px var(--mono); }
+    .in { padding: 22px 20px 20px; }
+    .host { margin-bottom: 4px; color: var(--muted); font: 12.5px var(--mono); overflow-wrap: anywhere; }
+    .row { display: flex; align-items: center; gap: 10px; }
+    h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
+    p { margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
+    .spinner { flex: none; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
+    .spinner.done { border-color: var(--ok); background: var(--ok); animation: none; }
+    .spinner.done::after { content: ""; display: block; width: 4px; height: 8px; margin: 1px 0 0 5px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .spinner.err { border-color: var(--bad); background: var(--bad); animation: none; color: #fff; font: 700 11px/14px sans-serif; text-align: center; }
+    .spinner.err::after { content: "!"; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    h1 { margin: 0 0 6px; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
-    p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
-    .bar { height: 4px; margin-top: 16px; border-radius: 999px; background: var(--line); overflow: hidden; }
-    .fill { height: 100%; width: 12%; background: var(--accent); transition: width 120ms ease, background 150ms ease; }
-    .meta { margin-top: 10px; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); display: flex; justify-content: space-between; }
-    button {
-      margin-top: 14px; cursor: pointer; padding: 7px 14px; border-radius: 8px;
-      border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font: 600 12.5px inherit;
-    }
+    .bar { height: 6px; margin-top: 20px; border-radius: 99px; background: var(--line); overflow: hidden; }
+    .fill { height: 100%; width: 12%; border-radius: 99px; background: var(--accent); transition: width .12s ease, background .15s ease; }
+    .meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--muted); font: 11.5px var(--mono); }
+    button { margin-top: 16px; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+    @media (max-width: 420px) { h1 { font-size: 17px; } }
+    footer { max-width: 440px; text-align: center; color: var(--muted); font-size: 12.5px; }
+    a { color: inherit; }
   </style>
 </head>
 <body>
   <main class="card" role="status" aria-live="polite">
     <div class="top">
-      <span class="brand"><span class="mark">402</span>Counterflare</span>
-      <span id="spin" class="spinner"></span>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#07130F"/><path fill="#25D488" d="M14 4h4v4h-4zM14 24h4v4h-4z"/><path fill="#F45CA5" d="M9 9h4v4H9z"/><path fill="#3EE79B" d="M19 9h4v4h-4z"/><path fill="#E84992" d="M4 14h4v4H4z"/><path fill="#fff" d="M14 14h4v4h-4z"/><path fill="#4E8DFF" d="M24 14h4v4h-4z"/><path fill="#B56BFF" d="M9 19h4v4H9z"/><path fill="#6E85FF" d="M19 19h4v4h-4z"/></svg>
+      Counterflare<span class="tag">HTTP 402</span>
     </div>
-    <h1 id="title">Verifying your connection…</h1>
-    <p id="desc">Completing an automatic proof-of-work check—no CAPTCHA, account, or tracking cookies.</p>
-    <div class="bar"><div id="fill" class="fill"></div></div>
-    <div class="meta">
-      <span id="meta-left">Starting WebAssembly worker…</span>
-      <span id="meta-right"></span>
+    <div class="in">
+      <div class="host" id="host"></div>
+      <div class="row"><span id="spin" class="spinner"></span><h1 id="title">Verifying your connection…</h1></div>
+      <p id="desc">Your browser is doing a short proof of work instead of a CAPTCHA. This usually takes about a second.</p>
+      <div class="bar"><div id="fill" class="fill"></div></div>
+      <div class="meta">
+        <span id="meta-left">Starting WebAssembly worker…</span>
+        <span id="meta-right"></span>
+      </div>
+      <button id="retry-btn" hidden>Try again</button>
+      <noscript><p><a href="/__counterflare/no-wasm">JavaScript is off. Continue through the low-rate queue →</a></p></noscript>
     </div>
-    <button id="retry-btn" hidden>Try again</button>
-    <noscript><p style="margin-top:12px;"><a href="/__counterflare/no-wasm">Continue via low-rate queue (no JS/WASM) →</a></p></noscript>
   </main>
+  <footer>Protected by Counterflare. No account, no tracking cookies.</footer>
   <script id="x402-challenge" type="application/json">__X402_CHALLENGE_JSON__</script>
   <script type="module">
-${SHARED_SOLVER_JS.replace(/^export /gm, "").replace(/^[ \t]+/gm, "").replace(/\n{2,}/g, "\n")}
+${INTERSTITIAL_SOLVER_JS}
 
 const $ = (id) => document.getElementById(id);
+$("host").textContent = location.host;
 
 async function loadChallenge() {
   const inline = $("x402-challenge")?.textContent?.trim();
@@ -558,6 +578,7 @@ async function runUnlock(attempt = 1) {
   $("spin").className = "spinner";
   $("title").textContent = "Verifying your connection…";
   $("fill").style.width = "15%";
+  $("fill").style.background = "";
 
   try {
     const required = await loadChallenge();
@@ -613,7 +634,7 @@ async function runUnlock(attempt = 1) {
 
     const ms = Math.round(performance.now() - started);
     $("fill").style.width = "100%";
-    $("fill").style.background = "var(--green)";
+    $("fill").style.background = "var(--ok)";
     $("spin").className = "spinner done";
     $("title").textContent = "Verified";
     $("desc").textContent = "Opening page…";
@@ -627,6 +648,8 @@ async function runUnlock(attempt = 1) {
       return;
     }
     $("spin").className = "spinner err";
+    $("fill").style.background = "var(--bad)";
+    $("meta-left").textContent = "Stopped";
     $("title").textContent = "Verification paused";
     $("desc").textContent = err instanceof Error ? err.message : String(err);
     $("retry-btn").hidden = false;
@@ -640,7 +663,10 @@ runUnlock(1);
 </html>
 `;
 
-const COMPACT_INTERSTITIAL_HTML = INTERSTITIAL_HTML.replace(/^[ \t]+/gm, "").replace(/\n{2,}/g, "\n");
+// Strip indentation, then minify the one <style> block (selectors here never put a space before ':').
+const COMPACT_INTERSTITIAL_HTML = INTERSTITIAL_HTML.replace(/^[ \t]+/gm, "")
+  .replace(/\n{2,}/g, "\n")
+  .replace(/<style>([\s\S]*?)<\/style>/, (_, css) => "<style>" + css.replace(/\s+/g, " ").replace(/\s*([{}:;,])\s*/g, "$1").replace(/;}/g, "}").trim() + "</style>");
 writeFileSync(path.join(embedded, "interstitial.html"), COMPACT_INTERSTITIAL_HTML);
 
 // 4. Build Embeddable Turnstile Form Widget (<counterflare-verify> — @counterflare/widget)
@@ -688,32 +714,32 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
     if (!this._box) {
       this._box = document.createElement("div");
       this._box.style.cssText =
-        "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font:500 13px/1.35 system-ui,-apple-system,sans-serif;max-width:340px;user-select:none;";
+        "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--line-2,#cbd5e1);background:var(--panel-2,#f8fafc);color:var(--ink,#0f172a);font:500 13px/1.35 system-ui,-apple-system,sans-serif;max-width:340px;user-select:none;";
       this.prepend(this._box);
     }
     const icon =
       state === "verified"
-        ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#059669;color:#fff;font-size:12px;font-weight:700;">✓</span>'
+        ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ok,#059669);color:#fff;font-size:12px;font-weight:700;">✓</span>'
         : state === "solving"
-          ? '<span style="display:inline-block;width:18px;height:18px;border:2px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:cfwspin 0.7s linear infinite;"></span>'
+          ? '<span style="display:inline-block;width:18px;height:18px;border:2px solid var(--line-2,#cbd5e1);border-top-color:var(--focus,#2563eb);border-radius:50%;animation:cfwspin 0.7s linear infinite;"></span>'
           : state === "error"
-            ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#e11d48;color:#fff;font-size:12px;font-weight:700;">!</span>'
-            : '<span style="display:inline-block;width:18px;height:18px;border-radius:5px;border:1.8px solid #64748b;cursor:pointer;"></span>';
+            ? '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--bad,#e11d48);color:#fff;font-size:12px;font-weight:700;">!</span>'
+            : '<span style="display:inline-block;width:18px;height:18px;border-radius:5px;border:1.8px solid var(--muted,#64748b);cursor:pointer;"></span>';
     const label =
       state === "verified"
-        ? \`<div><div style="font-weight:650;color:#059669;">Verified</div><div style="font-size:11px;color:#64748b;">\${detail || "Zero-CAPTCHA proof complete"}</div></div>\`
+        ? \`<div><div style="font-weight:650;color:var(--ok-ink,#059669);">Verified</div><div style="font-size:11px;color:var(--muted,#64748b);">\${detail || "Zero-CAPTCHA proof complete"}</div></div>\`
         : state === "solving"
-          ? \`<div><div style="font-weight:600;">Checking connection…</div><div style="font-size:11px;color:#64748b;">\${detail || "Running WebAssembly proof"}</div></div>\`
+          ? \`<div><div style="font-weight:600;">Checking connection…</div><div style="font-size:11px;color:var(--muted,#64748b);">\${detail || "Running WebAssembly proof"}</div></div>\`
           : state === "error"
-            ? \`<div><div style="font-weight:600;color:#e11d48;">Check paused</div><div style="font-size:11px;color:#64748b;">Click to retry</div></div>\`
-            : \`<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:#64748b;">Click for zero-puzzle check</div></div>\`;
+            ? \`<div><div style="font-weight:600;color:var(--bad-ink,#e11d48);">Check paused</div><div style="font-size:11px;color:var(--muted,#64748b);">Click to retry</div></div>\`
+            : \`<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:var(--muted,#64748b);">Click for zero-puzzle check</div></div>\`;
 
     this._box.innerHTML = \`
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
       <div style="display:flex;align-items:center;gap:10px;">\${icon}\${label}</div>
       <div style="text-align:right;line-height:1.15;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:#2563eb;">COUNTERFLARE</div>
-        <div style="font-size:9.5px;color:#94a3b8;">No tracking</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">COUNTERFLARE</div>
+        <div style="font-size:9.5px;color:var(--faint,#94a3b8);">No tracking</div>
       </div>
     \`;
     this._box.onclick = () => {
@@ -802,16 +828,12 @@ const rawBytes = Buffer.byteLength(COMPACT_INTERSTITIAL_HTML);
 const gzBytes = gzipSync(COMPACT_INTERSTITIAL_HTML).byteLength;
 assert.ok(rawBytes < 24 * 1000, `interstitial.html must be <24 KB raw (got ${rawBytes} B)`);
 
-const uiGoPath = path.join(root, "internal", "dashboard", "ui.go");
-const uiSrc = readFileSync(uiGoPath, "utf8");
-const marker = "const DashboardHTML = `";
-const startIdx = uiSrc.indexOf(marker);
-const endIdx = uiSrc.lastIndexOf("`");
-assert.ok(startIdx !== -1 && endIdx > startIdx, "internal/dashboard/ui.go must define DashboardHTML");
-writeFileSync(path.join(embedded, "dashboard.html"), uiSrc.slice(startIdx + marker.length, endIdx) + "\n");
+// Admin console: ui/ → embedded/dashboard.html (Node) + internal/dashboard/console.html (Go embed)
+const consoleBuild = buildConsole({ quiet: true });
 
 console.log(`Built Counterflare embedded & client artifacts:`);
 console.log(`  • solver.wasm:            ${wasmBytes.byteLength.toLocaleString()} bytes`);
 console.log(`  • counterflare-fetch.mjs: ${Buffer.byteLength(SHARED_SOLVER_JS).toLocaleString()} bytes`);
 console.log(`  • widget.js:              ${Buffer.byteLength(WIDGET_JS).toLocaleString()} bytes`);
 console.log(`  • interstitial.html:      ${rawBytes.toLocaleString()} bytes raw (${gzBytes.toLocaleString()} bytes gzipped)`);
+console.log(`  • dashboard.html:         ${consoleBuild.raw.toLocaleString()} bytes raw (${consoleBuild.gz.toLocaleString()} bytes gzipped) admin console`);
