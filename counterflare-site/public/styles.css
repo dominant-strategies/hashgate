@@ -947,6 +947,27 @@ h2[id] {
   gap: 12px;
   margin-top: 32px;
 }
+/* "Powered by Quai Network": the wordmark follows the text color, the mark stays Quai red */
+.powered-quai {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 28px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.powered-quai .quai-logo {
+  display: block;
+  width: auto;
+  height: 22px;
+  color: var(--panel-text);
+}
+.powered-quai:hover {
+  color: var(--panel-text);
+}
 
 .cmd {
   display: inline-flex;

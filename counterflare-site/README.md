@@ -41,4 +41,5 @@ npm test
 - `src/pages.mjs` — Server-rendered HTML with `Built · v0.1` / `Preview` / `Roadmap` status badges, honest comparison matrix, request lifecycle visualizer, and `x402_access` / `x402_verify` documentation.
 - `public/app.js` & `public/styles.css` — Client controllers, interactive `#globe` and `#trust-stage` visualizers, live WASM sandbox runners, economics calculator, and config generator (requiring `COUNTERFLARE_COOKIE_SECRET` on serverless adapters).
 - `public/fonts/` & `public/images/` — Self-hosted SIL OFL fonts (Archivo variable + IBM Plex Mono), WebP architectural schematics (`arch-*.webp`), lane cards (`lane-*.webp`), and `1200×630` OpenGraph card (`og-card.jpg`).
+- `src/quai-logo.mjs` — Quai Network logo for the homepage "Powered by Quai Network" link and the OpenGraph card. Rebuild `og-card.jpg` from `assets/og-card-base.jpg` with `CHROME_BIN=/path/to/chrome node scripts/render-og.mjs` (needs Playwright).
 - `vendor/` — Synced copy of hardened `counterflare` core (`counterflare-core.mjs`), `3.1 KB` `solver.wasm`, `<24 KB` `interstitial.html`, `widget.js`, `counterflare-fetch.mjs`, and `dashboard.html`.

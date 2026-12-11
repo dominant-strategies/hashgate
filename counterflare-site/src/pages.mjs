@@ -1,4 +1,5 @@
 import { BRAND_MARK_SVG, ICONS, STACK_LOGOS } from "./icons.mjs";
+import { QUAI_LOGO_SVG } from "./quai-logo.mjs";
 
 const I = ICONS;
 const GITHUB_URL = process.env.COUNTERFLARE_GITHUB_URL ?? "https://github.com/0xalank/antiflare";
@@ -923,6 +924,7 @@ export function renderHomePage({ siteOrigin = "https://counterflare.dev" } = {})
           <code>npx counterflare demo</code>
           <button class="copy-btn" type="button" data-copy="npx counterflare demo" aria-label="Copy command">${I.copy}<span>Copy</span></button>
         </div>
+        <a class="powered-quai" href="https://qu.ai" rel="noopener" aria-label="Powered by Quai Network"><span>Powered by</span>${QUAI_LOGO_SVG}</a>
       </div>
       <canvas class="hero-globe" id="globe" width="760" height="760" aria-hidden="true"></canvas>
     </div>
