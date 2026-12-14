@@ -1,0 +1,11 @@
+{
+  "name": "@proofpass/widget",
+  "version": "0.1.0",
+  "description": "First-party <proofpass-verify> Turnstile replacement form widget + server token verification helper.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  }
+}

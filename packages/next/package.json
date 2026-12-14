@@ -1,0 +1,9 @@
+{
+  "name": "@proofpass/next",
+  "version": "0.1.0",
+  "description": "Next.js & Vercel routing middleware adapter for ProofPass (HTTP 402 browser WASM gate, bot step-up, and API Shield).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": { ".": "./index.mjs" }
+}

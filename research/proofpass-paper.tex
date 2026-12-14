@@ -1,0 +1,778 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[letterpaper,margin=0.94in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\definecolor{seriesA}{HTML}{257DE0}
+\definecolor{seriesB}{HTML}{F47230}
+\definecolor{seriesC}{HTML}{00B894}
+\usepackage{xspace}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={ProofPass | Decentralized Work-Based Defense for the Web},
+  pdfauthor={Alan Orwick, Shreekara Shastry, Karl Kreder},
+  pdfsubject={ProofPass and capacity-aware HTTP admission},
+  pdfkeywords={HTTP 402, proof of work, overload, admission control, merged mining, Scrypt, Quai Network}
+}
+\urlstyle{same}
+\setlength{\emergencystretch}{2em}
+\newcommand{\cf}{\textsc{ProofPass}\xspace}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{\textbf{ProofPass}\\[3pt]\Large Decentralized Work-Based Defense for the Web}
+\author{Alan Orwick \and Shreekara Shastry \and Karl Kreder}
+\date{Working paper \enspace$\cdot$\enspace December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+When a client solves a puzzle just as a website reaches capacity, what has the client earned? We study this question in \cf, a self-hosted HTTP gateway whose operator issues work, verifies proofs and allocates origin slots locally. A browser can exchange work for a session while waiting. A metered request must first obtain capacity. We test both paths in the Node implementation. In 32 one-slot trials with eight simulated vouchers each, all 224 deferred vouchers remained usable. A metered proof expired in the queue. After a change to ticket consumption, its replacement retained the same position and admitted one request. We then measure how puzzle choice affects deadlines and verifier cost. In 128 trials per condition, splitting the same expected Scrypt work into four parts reduced the observed 95th percentile from 1.19~s to 0.71~s while increasing mean verification time by a factor of 3.3. Among three experimental solvers with similar mean latency, the ranking changed between 250~ms and one second. These results describe local admission semantics and single-host costs. Quantifying the benefit to legitimate traffic under sustained overload requires an end-to-end comparison.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+A public website must decide which requests to serve while it still has capacity to serve them. A flash crowd can exhaust the same application resources as an abusive workload. Clients that issue valid requests can also consume resources faster than an origin can replenish them. Network transit, cryptographic verification at the edge, and application work at the origin each have their own limits. An admission controller that protects the origin can still become a bottleneck while parsing or checking requests.
+
+Client puzzles have long been used to put work ahead of resource allocation~\cite{juels1999,parno2007}. Web deployments such as Anubis and Cap bring this approach to ordinary browsers~\cite{anubis,cap}. A challenge can raise the cost of creating a new session, yet an operator still needs to decide what happens to a client that completes the challenge when the origin is full. For a browser, repeating work can add delay and battery cost. For a metered API, consuming an admission credential on a capacity rejection can leave the client with neither a response nor a usable retry.
+
+\cf uses HTTP \code{402} to advertise admission terms and distinguishes permission to use the service from the availability of an origin slot. The gateway can recognize established browser sessions, place new browsers in a waiting room, and offer an express class with separate reserved capacity. Metered calls can submit work or, in the current simulation, a signed cumulative voucher. The node checks and commits credentials locally under its operator's policy.
+
+We call this arrangement \emph{decentralized} because unrelated operators can deploy a verifier, choose admission policies, hold signing keys, and enforce capacity independently. The default work flow uses a locally generated job when an upstream mining template is unavailable. A site can therefore operate the gateway without a shared protection provider deciding which requests reach its origin. Each deployment retains authority over its own traffic. The term covers admission authority only. Naming, routing, failover, and shared admission state across independent edges still depend on DNS and network providers, or on coordination that this paper does not provide (\S\ref{sec:discussion}).
+
+We ask three questions. What state changes when a client sees a capacity rejection (\S\ref{sec:design}--\ref{sec:check})? Can smaller independent puzzles reduce the delay of unlucky clients without changing mean work (\S\ref{sec:split})? At similar mean solve times, which puzzle best meets a given deadline, and how much work can a specialized device complete (\S\ref{sec:work})? The first question determines whether a retry is safe. The other two determine how much the operator and visitor spend to reach that decision. Our contribution is an implementation and evaluation of these choices together. We leave a comparison of legitimate throughput under sustained load to future work.
+
+\section{From mining shares to HTTP credentials}
+\label{sec:background}
+
+\paragraph{Pricing a request.}
+Pricing via processing and Hashcash use a moderately costly computation to discourage unwanted traffic~\cite{dwork1992,back2002}. A client varies a nonce until its hash meets a target. A verifier checks the winning nonce once. The same expected work can impose very different delays on individual clients, and a price that matters on a phone can be negligible on dedicated hardware~\cite{laurie2004}. We therefore separate work per credential, latency per visitor and verification time per submission.
+
+\paragraph{Reusing a job.}
+A Bitcoin-style mining pool distributes a header template and accepts partial proofs called shares~\cite{nakamoto2008,rosenfeld2011,bip22,braiins2024}. An extranonce in the coinbase lets a client vary the Merkle root as well as the header nonce. Merged mining can associate the search with another chain~\cite{judmayer2017}. The optional Quai integration reuses this job format~\cite{quaisoap,quaidocs}. A local synthetic job supports the same HTTP check with no mining connection. Neither consensus finality nor a pool payment is required to issue a session.
+
+\paragraph{Hardware tradeoff.}
+The gateway supports SHA-256d and Litecoin-style Scrypt~\cite{percival2009,rfc7914,litecoin}. Dedicated mining hardware exists for both families~\cite{taylor2017,quaidocs}. Scrypt's memory cost depends on its parameters. At \(N=1024,r=p=1\) its main ROMix array is \(128Nr=128\)~KiB. This profile prioritizes compatibility with existing miners. Randomized programs and asymmetric puzzles offer other tradeoffs~\cite{eip1057,randomx,hashcore2019,equihash}. We examine three alternatives separately from the shipping gateway.
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[
+    >={Stealth[length=1.8mm]},
+    font=\scriptsize,
+    fld/.style={draw=black!70, minimum height=9mm, inner sep=1pt, align=center, anchor=south west},
+    job/.style={fld, fill=white},
+    cli/.style={fld, fill=black!14},
+    box/.style={draw=black!70, fill=white, rounded corners=2pt, align=center, inner sep=3pt},
+    lbl/.style={font=\scriptsize, inner sep=1pt},
+]
+% 80-byte header, 162 mm wide, fields not to byte scale
+\node[job, minimum width=18mm] (ver) at (0,0) {version\\4 B};
+\node[job, minimum width=38mm] (prev) at (18mm,0) {previous block hash\\32 B};
+\node[cli, minimum width=38mm] (mrk) at (56mm,0) {Merkle root\\32 B};
+\node[job, minimum width=22mm] (time) at (94mm,0) {time\\4 B};
+\node[job, minimum width=22mm] (bits) at (116mm,0) {bits\\4 B};
+\node[cli, minimum width=24mm] (nonce) at (138mm,0) {nonce\\4 B};
+\node[box, anchor=south] (cb) at ([yshift=8mm]mrk.north) {SHA-256d of \code{coinb1} \(\Vert\) \code{extranonce1} \(\Vert\) \code{extranonce2} \(\Vert\) \code{coinb2},\\ then folded with the job's Merkle branch};
+\draw[->] (cb.south -| mrk.north) -- (mrk.north);
+\draw[->] ([xshift=-6mm]nonce.north) ++(0,8mm) node[lbl, above] {client search} -- ([xshift=-6mm]nonce.north);
+\node[lbl, anchor=south west, font=\footnotesize\bfseries] at ([yshift=13mm]ver.north west) {80-byte header};
+\node[draw=black!70, fill=white, minimum size=2.4mm, inner sep=0pt, anchor=west] (k1) at ([yshift=8.5mm]ver.north west) {};
+\node[lbl, anchor=west, inner sep=2pt] at (k1.east) {from the Stratum job};
+\node[draw=black!70, fill=black!14, minimum size=2.4mm, inner sep=0pt, anchor=west] (k2) at ([yshift=4mm]ver.north west) {};
+\node[lbl, anchor=west, inner sep=2pt] at (k2.east) {chosen by the client};
+% hash
+\node[box, anchor=north] (scr) at ([yshift=-7mm]81mm,0) {Scrypt with \(N=1024\), \(r=1\), \(p=1\) (Litecoin's parameters), header as password and salt\\ \(\rightarrow\) 256-bit digest \(d\), read as a little-endian integer and compared with three targets};
+\draw[->] (81mm,0) -- (scr.north);
+% target axis
+\coordinate (ax) at ([yshift=-11mm]0,0 |- scr.south);
+\draw[->, black!80] (ax) -- ++(95mm,0) node[right, lbl] {\(d\)};
+\foreach \x/\t in {0/0, 9/T_{\mathrm{chain}}, 33/T_{\mathrm{share}}, 72/T_a, 92/2^{256}}
+  \draw[black!80] ([xshift=\x mm]ax) ++(0,1.2mm) -- ++(0,-2.4mm) node[pos=0, above=1pt, lbl] {\(\t\)};
+\foreach \e/\g/\row/\txt in {
+    72/30/1/{meets the work target with probability about \(1/a\)},
+    33/50/2/{may qualify for upstream submission as a pool share},
+    9/75/3/{may meet a harder workshare or parent-chain threshold}} {
+  \fill[black!\g] ([yshift={-3mm-(\row-1)*8mm}]ax) rectangle ++(\e mm,-2.4mm);
+  \draw[black!40, densely dotted] ([xshift=\e mm, yshift={-4.2mm-(\row-1)*8mm}]ax) -- ([xshift=99mm, yshift={-4.2mm-(\row-1)*8mm}]ax);
+  \node[lbl, anchor=west, text width=63mm, align=left] at ([xshift=100mm, yshift={-4.2mm-(\row-1)*8mm}]ax) {\txt};
+}
+\node[lbl, anchor=north west, text=black!65] at ([yshift=-27mm]ax) {Illustrative ordering. \(T_a=\lfloor 2^{256}/a\rfloor-1\) for offered amount \(a\), and a pool's share target lies far below it.};
+\end{tikzpicture}
+\caption{From a job to a candidate proof under \code{quai/scrypt-v1}. A digest \(d\leq T_a\) passes the work check. The gateway also checks the offer, freshness and prior use. A qualifying pool share has a separate upstream acceptance decision.}
+\label{fig:header}
+\end{figure}
+
+\paragraph{How ProofPass uses this.}
+For integer amount \(a\geq1\), the gateway accepts the little-endian score \(d\) when \(d\leq T_a=\lfloor 2^{256}/a\rfloor-1\) (Figure~\ref{fig:header}). Under independent uniform scores the per-trial probability is exactly \(\lfloor 2^{256}/a\rfloor/2^{256}\). For the power-of-two amounts below this equals \(1/a\). The trial count includes the winning hash. Passing this test establishes work eligibility. What the client can redeem depends on the route and available capacity.
+
+\section{System and threat model}
+\label{sec:model}
+
+\paragraph{Deployment.}
+An operator runs a gateway between HTTPS clients and a protected service. The gateway can front several types of route. Public static resources may bypass the work requirement. An interactive route can accept a browser session grant or a verified application assertion. A metered API route can require a fresh credential on each request. The operator controls which routes receive each policy, where TLS terminates, which forwarding information is trusted, and which upstream origin receives accepted requests. The origin must be reachable through the operator's intended path for the gateway to control access. An optional mining connection supplies job templates and receives qualifying shares. The standard proof check and local admission decision execute at the gateway.
+
+\paragraph{Workloads.}
+We distinguish new browser visits, visits with established sessions, and metered API calls. Each class may contain legitimate and abusive traffic. Classification in an experiment comes from its workload generator. In deployment, a valid puzzle proves a condition on the submitted work and supplies no attestation of a person's intent. A shared network address can represent many legitimate clients. An attacker can distribute requests across addresses, run optimized solvers, use a valid session, or acquire valid vouchers when a deployment offers them. We assume the operator controls its keys and origin, and exclude compromise of those components.
+
+\paragraph{Protected resources.}
+The gateway controls concurrent origin work and can reject a request before forwarding its body. Header parsing, TLS, hashing, queue bookkeeping, and response bandwidth consume edge resources. Servers reached through a saturated access link need additional upstream protection. The relevant availability measure is completed legitimate requests by a deadline, including clients that time out or abandon a queue. An origin concurrency bound, by itself, places no lower bound on this measure.
+
+\section{ProofPass design}
+\label{sec:design}
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[
+    >={Stealth[length=2mm]},
+    font=\scriptsize,
+    node distance=5.5mm,
+    stage/.style={draw=black!70, fill=white, rounded corners=2pt, align=center, text width=24mm, minimum height=15mm, inner sep=2.5pt},
+    party/.style={draw=black!70, fill=black!7, rounded corners=2pt, align=center, text width=14mm, minimum height=15mm, inner sep=2.5pt, font=\footnotesize},
+    num/.style={circle, fill=black!80, text=white, font=\scriptsize\bfseries\sffamily, inner sep=0pt, minimum size=3.8mm},
+    flow/.style={->, line width=0.8pt},
+    back/.style={->, black!75},
+    lbl/.style={font=\scriptsize, inner sep=1.5pt},
+]
+\node[party] (client) {Browser or\\API client};
+\node[stage, right=of client] (route) {{\footnotesize\bfseries Classify route}\\[1pt] static bypass, browser page, or metered API};
+\node[stage, right=of route] (offer) {{\footnotesize\bfseries Offer or read}\\[1pt] signed 402 offer, or read the retry's lane};
+\node[stage, right=of offer] (cap) {{\footnotesize\bfseries Reserve capacity}\\[1pt] shared, express, or trusted slot, or queue};
+\node[stage, right=of cap] (commit) {{\footnotesize\bfseries Verify and commit}\\[1pt] check proof and update local state};
+\node[party, right=of commit] (origin) {Protected\\origin};
+\foreach \n/\s in {1/route, 2/offer, 3/cap, 4/commit}
+  \node[num] at (\s.north west) {\n};
+\draw[flow] (client) -- (route);
+\draw[flow] (route) -- (offer);
+\draw[flow] (offer) -- (cap);
+\draw[flow] (cap) -- (commit);
+\draw[flow] (commit) -- (origin);
+\draw[back] (offer.north) -- ++(0,6mm) -| node[lbl, pos=0.3, above] {402 with a signed work offer} ([xshift=2.5mm]client.north);
+\draw[back] (cap.north) -- ++(0,12mm) -| node[lbl, pos=0.3, above] {503 with a retry interval, or a grant and a queue ticket} ([xshift=-2.5mm]client.north);
+\node[draw=black!45, fill=white, rounded corners=2pt, inner sep=0pt,
+      fit={($(route.south west)+(0,-5mm)$) ($(commit.south east)+(0,-14.5mm)$)}] (state) {};
+\node[font=\scriptsize, align=center] at (state.center) {\textbf{Operator-local state}\\ signing keys \textperiodcentered{} active jobs \textperiodcentered{} replay fingerprints \textperiodcentered{} grants and queue tickets \textperiodcentered{} slot leases};
+\foreach \s in {route, offer, cap, commit}
+  \draw[black!45, densely dotted] (\s.south) -- (\s.south |- state.north);
+\coordinate (gwfloor) at ($(state.south west)+(0,-5mm)$);
+\begin{scope}[on background layer]
+  \node[draw=black!55, fill=black!4, rounded corners=4pt, inner sep=3.5mm, fit=(route)(commit)(state)(gwfloor)] (gw) {};
+\end{scope}
+\node[font=\scriptsize\itshape, anchor=south west, inner sep=1.6mm] at (gw.south west) {ProofPass gateway, run by the site operator};
+\node[draw=black!55, dashed, rounded corners=2pt, inner sep=0pt,
+      fit={($(gw.south -| offer.center)+(-7mm,-9mm)$) ($(gw.south -| commit.center)+(7mm,-15mm)$)}] (pool) {};
+\node[font=\scriptsize, align=center] at (pool.center) {Quai mining pool (optional)};
+\draw[->, black!70, dashed] (pool.north -| offer.center) -- node[lbl, right] {job templates} (gw.south -| offer.center);
+\draw[->, black!70, dashed] (gw.south -| commit.center) -- node[lbl, right] {qualifying shares} (pool.north -| commit.center);
+\end{tikzpicture}
+\caption{The request path through one operator's gateway. A first request receives a signed 402 offer from stages 1--2. A metered retry reserves capacity in stage 3 before stage 4 verifies and commits its credential and forwards it; Figure~\ref{fig:order} shows the browser exception. Every stage reads and writes state held by the operator, and the mining pool is optional.}
+\label{fig:path}
+\end{figure}
+
+\subsection{Offer issuance and work}
+
+An unauthenticated request to a protected route can receive an HTTP \code{402} response. HTTP defines the status code, and the x402 HTTP transport specifies the request and response fields used to exchange offers and replies~\cite{rfc9110,x402,x402http}. \cf implements its own work profile within that envelope~\cite{x402work}. It uses \code{Payment-Required} to advertise available methods, \code{Payment-Signature} to carry the chosen offer and payload, and \code{Payment-Response} for a settlement result when one exists. A generic x402 client needs support for the selected scheme. Browser HTML can instead carry an interstitial that runs the WASM solver and retries automatically.
+
+The HMAC on a work \emph{offer} covers owner, state generation, policy version, lane, scheme, host and normalized path, method, epoch, amount, job identifier and expiration~\cite{rfc2104}. The handler checks the network, profile and recipient separately. The policy version in the offer is a constant in this implementation, distinct from the revision of an operator's signed fleet configuration. Several offers can refer to one active job. The issuer retains job and accounting state without allocating a record per unanswered offer.
+
+The \emph{work input} is the mining header. Its bytes do not include the route, query string or request body. A valid offer authorizes the redemption context. The replay key is SHA-256 over the profile, a zero byte, the network, a zero byte and the header. This distinction matters for any application requiring a commitment to a particular write. It must authenticate the operation separately and supply its own idempotency key.
+
+The Node gateway defaults to \code{quai/scrypt-v1}. Interactive standard work has a fixed amount, 1,024 by default. Metered API offers can rise to 2,048 or 4,096 based on prefix activity and request signals. Express work starts at 65,536 and can increase with demand. With the default always-on policy, a new eligible browser is challenged immediately. Optional adaptive mode allows eligible interactive requests through within the first 25 counted arrivals per 15-second epoch. That counter measures arrivals, while the separate slot allocator observes origin occupancy. Neither policy guarantees a solve deadline.
+
+The gateway checks offer and job validity before doing the work check. For a valid proof it records a fingerprint so a repeated submission cannot mint another admission through the same state owner within the relevant lifetime. An optional StratumX connection can provide live Quai jobs. Where the proof also meets the upstream threshold, the gateway can submit a share. Local admission, upstream acknowledgment, and a mining payout are separate outcomes. The work path can operate with a local template when the operator needs only admission control.
+
+\subsection{Sessions, waiting, and capacity}
+
+A successful interactive proof can earn a signed \code{x402\_access} grant. Renewal preserves the original issuance time and grant identifier. The default lifetime is ten minutes, renewable within a thirty-minute horizon. A standard grant has request counters and a default budget of 32 navigations. A navigation here means a GET advertising \code{text/html}. Other eligible requests consume a different counter. The Node gateway applies the active pacing budget to both standard and express grants. An exhausted grant receives \code{429} in enforcement mode. A separately authenticated application assertion can qualify for trusted capacity. The optional compatibility path for clients without WASM also issues limited grants after a wait, so a grant count alone cannot measure puzzles solved.
+
+When standard capacity is unavailable the node can return \code{503}, an \code{x402\_queue} cookie and a three-second retry interval. The default ticket lifetime is 120 seconds. A waiter can lose its place after more than ten seconds without a poll. At its 8,192-entry limit, the revised Node gateway refuses new tickets while preserving current waiters. It admits the head when shared capacity is available. A live ticket does not extend a proof's validity. Express and trusted traffic can also claim shared capacity, so a queue position gives no upper bound on waiting time.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lYY@{}}
+\toprule
+Class & Eligibility & Capacity \\
+\midrule
+Standard & An admitted standard proof or eligible work grant & Shared slots. A live standard queue constrains entry to its head. \\
+Express & An accepted express work proof or a valid local voucher & Express reserve and eligible shared slots. \\
+Trusted & Verified application assertion or an eligible pre-surge grant & Trusted reserve and eligible shared slots. \\
+\bottomrule
+\end{tabularx}
+\caption{Capacity classes in the Node gateway. Reservations limit which classes can use dedicated slots. Express and trusted traffic can compete for shared slots, so the design makes no unconditional progress guarantee for standard clients.}
+\label{tab:pools}
+\end{table}
+
+By default the node divides 256 slots into 154 shared, 64 express and 38 trusted slots (Table~\ref{tab:pools}). A successful acquisition synchronously increments an eligible counter and returns a lease. Failed checks release held leases. Forwarding holds the lease through post-admission checks and releases it on cleanup. A grant predating the current surge can use the trusted class. A new standard grant issued while waiting must still advance through the queue.
+
+\subsection{Metered admission and voucher semantics}
+
+On a retry, the gateway first parses the credential envelope to determine the requested lane. A metered call attempts to acquire a slot before its proof or voucher is committed. A capacity rejection leaves the credential unconsumed by this attempt, which permits a later retry if its offer is still valid. Figure~\ref{fig:order}(b) shows this order. If a slot is available, the node checks the credential and commits the local replay or channel state before forwarding. The preliminary lane inspection is intentionally cheap. An invalid credential that passes the envelope check can still occupy a slot briefly while verification runs.
+
+The interactive path has an explicit exception. Where the standard pool is full, a browser's valid work can be consumed to issue a reusable grant and a queue ticket, even though the current request lacks an origin slot. The grant is the result of that proof. The browser can present it on a subsequent attempt. A metered call consumes a per-request credential under different semantics.
+
+The prototype voucher is a local HMAC simulation. The node checks the voucher authenticator and whether its cumulative amount advances the channel by at least the server's current price. It records the new cumulative amount locally. The quoted and settled response explicitly identify the simulation. This path exercises admission order, monotonic channel state, and retry semantics without transferring value. The x402 specification separately describes authorization, upfront, and escrow settlement models~\cite{x402}. Connecting the node to an external facilitator would introduce independent failure and commitment states~\cite{wang2026}.
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}[
+    >={Stealth[length=1.8mm]},
+    font=\scriptsize,
+    actor/.style={draw=black!70, fill=black!7, rounded corners=2pt, minimum width=15mm, minimum height=6mm, font=\footnotesize},
+    life/.style={black!35, dashed},
+    msg/.style={->, black!85},
+    ret/.style={->, black!85, densely dashed},
+    act/.style={draw=black!55, fill=white, rounded corners=1.5pt, align=center, inner sep=2pt},
+    key/.style={act, draw=black!85, fill=black!12, font=\scriptsize\bfseries},
+]
+\begin{scope}
+  \node[font=\footnotesize\bfseries, anchor=west] at (-8mm,9mm) {(a) Browser, standard pool full};
+  \foreach \x/\n/\t in {0/C/Browser, 32/G/Gateway, 62/O/Origin} {
+    \node[actor] (a\n) at (\x mm,0) {\t};
+    \draw[life] (a\n.south) -- (\x mm,-94mm);
+  }
+  \draw[msg] (0,-9mm) -- node[above] {GET page} (32mm,-9mm);
+  \draw[ret] (32mm,-15mm) -- node[above] {402 + work offer} (0,-15mm);
+  \node[act, text width=12mm] at (0,-22mm) {solve in WASM};
+  \draw[msg] (0,-30mm) -- node[above] {retry + proof} (32mm,-30mm);
+  \node[key, text width=27mm, anchor=west] at (30.5mm,-38mm) {pool full, commit work for grant};
+  \draw[ret] (32mm,-48mm) -- node[above, align=center] {503 + grant\\and queue ticket} (0,-48mm);
+  \node[act, text width=12mm] at (0,-55mm) {wait};
+  \draw[msg] (0,-62mm) -- node[above] {retry + grant + ticket} (32mm,-62mm);
+  \node[act, text width=27mm, anchor=west] at (30.5mm,-68mm) {at head, reserve a slot};
+  \draw[msg] (32mm,-76mm) -- node[above] {forward} (62mm,-76mm);
+  \draw[ret] (62mm,-82mm) -- node[above] {200} (32mm,-82mm);
+  \draw[ret] (32mm,-88mm) -- node[above] {200 page} (0,-88mm);
+\end{scope}
+\begin{scope}[xshift=88mm]
+  \node[font=\footnotesize\bfseries, anchor=west] at (-8mm,9mm) {(b) Metered API call, pool full};
+  \foreach \x/\n/\t in {0/C/Client, 32/G/Gateway, 62/O/Origin} {
+    \node[actor] (b\n) at (\x mm,0) {\t};
+    \draw[life] (b\n.south) -- (\x mm,-94mm);
+  }
+  \draw[msg] (0,-9mm) -- node[above] {POST /api} (32mm,-9mm);
+  \draw[ret] (32mm,-15mm) -- node[above] {402 + offer} (0,-15mm);
+  \draw[msg] (0,-23mm) -- node[above] {retry + voucher} (32mm,-23mm);
+  \node[key, text width=27mm, anchor=west] at (30.5mm,-30mm) {try to reserve slot};
+  \draw[ret] (32mm,-38mm) -- node[above, align=center] {503, voucher\\unspent} (0,-38mm);
+  \node[act, text width=12mm] at (0,-45mm) {wait};
+  \draw[msg] (0,-53mm) -- node[above] {same retry} (32mm,-53mm);
+  \node[key, text width=27mm, anchor=west] at (30.5mm,-61mm) {reserve a slot, then verify and commit};
+  \draw[msg] (32mm,-72mm) -- node[above] {forward} (62mm,-72mm);
+  \draw[ret] (62mm,-78mm) -- node[above] {200} (32mm,-78mm);
+  \draw[ret] (32mm,-84mm) -- node[above] {200 + Payment-Response} (0,-84mm);
+  \node[act, text width=27mm, anchor=west] at (30.5mm,-90mm) {release the lease};
+\end{scope}
+\end{tikzpicture}
+\caption{Two responses to exhausted eligible capacity. (a) A standard browser exchanges a proof for a grant and waits. (b) An express voucher remains unspent when no eligible slot is available. A later attempt succeeds if the offer is still valid and capacity has returned.}
+\label{fig:order}
+\end{figure}
+
+\section{What the protocol guarantees}
+\label{sec:properties}
+
+\paragraph{Independent authority.}
+An operator can issue and validate work, authenticate an application assertion, rotate its own keys, and change local policy without a common admission service. An independent deployment can choose a different work target for the same route. This property follows from where issuance and verification run and who controls the keys. It neither establishes ownership of transit infrastructure nor supplies a mechanism for transferring active state between deployments.
+
+\paragraph{Capacity safety.}
+Let \(c_s,c_e,c_t\) be the configured counts of shared, express, and trusted slots, and let \(n_s,n_e,n_t\) be the corresponding live leases. The single-process invariant is
+\[
+0\le n_i\le c_i \quad (i=s,e,t), \qquad
+n_s+n_e+n_t\le c_s+c_e+c_t .
+\]
+Each successful acquisition increments one eligible counter only when it is below capacity. The lease's release path is idempotent, so repeated cleanup cannot create capacity. This argument covers paths that honor the gateway's leases inside one process. Running replicas with separate counters behind one load balancer would give each replica its own budget. A total bound across replicas would require an explicit allocation or coordination rule.
+
+\paragraph{Commit order and replays.}
+For a metered retry rejected at slot acquisition, control returns before its local proof or voucher state changes. A capacity rejection can therefore be retried using the same still-valid credential. A successful arrival advances replay or channel state, and copying the accepted retry to the same state owner is rejected while that state remains effective. The gateway can still consume a credential and later return a body validation error, a WAF rejection, or an upstream failure. Capacity safety gives neither successful execution nor a refund after every error. In particular, a network timeout after commitment needs separate application-level recovery.
+
+\paragraph{State and lifetime.}
+The node can cache signed fleet policy and rotate access, security and audit logs on disk. Jobs, active queue entries, replay fingerprints, grant counters, capacity and simulated channel balances remain process-local. A synthetic job can sometimes be reconstructed from authenticated fields. Reconstructing it does not restore prior redemptions. Recovery must either restore authoritative state or invalidate outstanding credentials whose replay history was lost. Funded settlement would also require durable idempotency and a way to resolve ambiguous outcomes.
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+We separate handler semantics, HTTP throughput, puzzle variability and hardware sensitivity. The first experiment exercises the release candidate. The third uses the same compiled solver and archived synthetic inputs. The HTTP and matched-solver studies reanalyze saved pilots. We report empirical quantiles using rank \(\lceil pn\rceil\) in ascending order. Timings are descriptive observations on a single host. A ready-proof benchmark omits client work, and a compute benchmark omits network, queue and origin delay.
+
+\subsection{Isolation and reservation checks}
+\label{sec:check}
+
+We exercised the Node handler of \cf{} 0.1.0 on an Intel Core i9-13900KF with Node v24.22.1. A thin in-process transport supplied request streams and captured responses. Requests went through the production handler and default work verifier. The check used an explicit payout address, local job generation, and a local simulated voucher. It required no external network or browser process. Each run records a SHA-256 digest of the gateway source alongside its outcomes.
+
+\textbf{Independent policy and proof binding.}
+Two handler instances with different owners and keys served the same hostname and route in the test transport. Their configured base work amounts were 8 and 16. The effective offers on the metered \path{/api/status} route were 32 and 64 because the configured policy applied its tier multiplier. The shipped WASM client solved and settled a fresh proof at each instance. Repeating the accepted retry at its issuer returned \code{402}. Sending the retry to the other independently keyed instance also returned \code{402}. This check shows independent issuance, replay rejection at the issuer, and credential isolation in the two configurations. Routing failover requires a separate experiment.
+
+\textbf{Competing claims on one remaining slot.}
+In each of 32 independent runs, eight different valid local vouchers competed for a node configured with one origin slot. A barrier held the winning origin call open until the other responses arrived. Each run recorded one initial admission, seven \code{503} capacity rejections without settlement responses, and peak origin concurrency of one. Once capacity returned, all seven unchanged deferred submissions succeeded in succession. Repeating the initial accepted voucher then returned \code{402}. The timing is deliberately controlled to make the ordering observable. The experiment models overlapping requests in one process and supplies no estimate of network latency or repeated-race frequency in deployment.
+
+\paragraph{Three ways to wait.}
+We occupied the only origin slot with a controlled request, then submitted a fresh standard proof on each of two independent routes. Table~\ref{tab:wait} shows what the handler returned. After release, a browser used only its cookies. An API client sent its original signature with its queue cookie. Both tests recorded exactly one settlement across both attempts. In the release candidate, the SDK invoked \code{onSettled} once for the interactive \code{503} carrying a matching receipt and zero times for both metered deferrals. This checks the gateway's reported outcome. A missing response leaves the outcome unknown, and the local receipt provides no independent evidence of a transfer of funds. The harness supplied the later retries and preserved the cookies explicitly.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lYYl@{}}
+\toprule
+Credential & State on capacity \code{503} & Next request after release & Result \\
+\midrule
+Browser work & Spent for a grant & Grant and ticket cookies & 200 \\
+Metered work & Unspent, ticket issued & Same proof and ticket & 200 \\
+Metered work, 21~s & Unspent, job expired & Same proof and ticket & 402 \\
+Express voucher & Unspent, no ticket & Same signed request & 200 \\
+\bottomrule
+\end{tabularx}
+\caption{The response code alone cannot tell the client what was consumed. The last row summarizes the voucher races. All successful retries occurred with live credentials.}
+\label{tab:wait}
+\end{table}
+
+\paragraph{Expiration while waiting.}
+In a third controlled run we advanced the handler clock by three seconds between each of seven polls while the slot remained occupied. The client retained first position. At 21 seconds, after release, the retry returned \code{402} with zero settlements. The job had a 20-second lifetime. An earlier handler consumed the ticket when reserving a slot, reducing queue depth to zero on this rejection. In the revised handler, reserving a slot and consuming a ticket are separate transitions. The same stale retry left queue depth at one. We solved the refreshed offer with the original queue cookie. The resulting \code{200} recorded one settlement and the depth fell to zero. An unspent credential can therefore cost a client another solve. A design that promises to preserve work should reserve a queue position before issuing a short-lived puzzle or provide a one-use, request-bound receipt with explicit expiry and replay state.
+
+\paragraph{HTTP byte accounting.}
+We adapted the network draft's accounting~\cite{ppspec} to the local handler. The fixture issues a bodyless \code{GET /docs} for \code{site.example} with a synthetic job, amount 1,024, and an explicit user agent. It serializes status or request lines and headers with CRLF delimiters. Table~\ref{tab:bytes} reports one uncompressed HTTP/1.1 realization. The first request and application body are common to both paths. No socket, TLS, automatic server fields or HTTP header compression enter these counts.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lYr@{}}
+\toprule
+Term & Increment at the HTTP boundary & Bytes \\
+\midrule
+\(C\) & Challenge response including body and offer & 27,043 \\
+\(R\) & Proof-bearing retry including host and signature & 1,538 \\
+\(G\) & Receipt and grant fields on the admitted response & 795 \\
+\(W\) & Cookie field on a subsequent visit & 330 \\
+\bottomrule
+\end{tabularx}
+\caption{Selected HTTP/1.1 fields from the release fixture. The injected body was 23,855 bytes. The separate Base64 offer value occupied 3,020 bytes.}
+\label{tab:bytes}
+\end{table}
+
+At a rate of \(q\) new challenges per second the challenge component alone adds \(8qC\) downstream bits per second in this model. A client that abandons before solving incurs this egress while producing no grant. For a cold flow with one retry and \(k\) cookie reuses the added bidirectional bytes per request are \((C+R+G+kW)/(1+k)\), before polling or renewal. This expression counts a single redemption path. The current navigation path can also fetch application data twice.
+
+\paragraph{Cost of an uncontested navigation.}
+We replayed the interstitial's two GETs against a counting origin. The proof-bearing fetch advertised JSON and the subsequent navigation advertised HTML. Both reached the same origin path, for two origin calls and one settlement. This handler test omits browser caching. A grant-only redemption endpoint followed by a single navigation could remove the first origin call. The experiment motivates counting origin operations alongside successful proofs.
+
+\subsection{HTTP path costs}
+
+Table~\ref{tab:http} reports saved pilot measurements through the Node HTTP handler over loopback. The workload sent requests to a synthetic in-process origin and used different verifier implementations through the same handler. The attack cases are local fixtures confined to loopback. The Scrypt run uses the built-in path. The Equi-X and ArxTree runs use injected verification adapters. Their valid-proof paths can reuse existing witnesses under synthetic replay identities. Those paths measure the HTTP handler and verifier with a ready witness. They cannot measure fresh-proof production, cryptographic replay resistance, or economics. The figures are rounded counts per elapsed second from the saved run and have no replication intervals.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Yrrrr@{}}
+\toprule
+Verifier in Node HTTP handler & Offer & Early reject & Late reject & Session \\
+\midrule
+Scrypt via OpenSSL & 10,833 & 12,373 & 3,391 & 20,661 \\
+Equi-X with HashX WASM & 15,954 & 11,591 & 652 & 21,327 \\
+ArxTree, WASM verifier & 16,304 & 11,064 & 10,710 & 21,559 \\
+ArxTree, JavaScript BigInt verifier & 16,616 & 12,253 & 2,751 & 21,864 \\
+\bottomrule
+\end{tabularx}
+\caption{Saved single-process loopback pilot, requests per second. A late reject exercises work verification more deeply than an early structural rejection. The rows use profile-specific inputs and verifier adapters. Session requests carry previously issued grants.}
+\label{tab:http}
+\end{table}
+
+For the two ArxTree implementations, the saved late-reject rate changes from 2{,}751 to 10{,}710 requests per second, roughly \(3.9\times\). Their issuance and session rates are closer. This comparison shows that changing how a verifier is implemented can change the measured cost of one path substantially, even when the proof construction is unchanged. It motivates budgeting verification separately from origin capacity and testing invalid proofs that exercise more than the parser. It does not establish a protocol-level ordering of proof constructions. The profile-specific fixture paths differ, and the loopback experiment omits TLS, WAN effects, and independent load-generator machines.
+
+\subsection{Trading verification cost for a shorter wait}
+\label{sec:split}
+
+A single-target search has a long tail even at constant device speed. Following the client-puzzle technique of requiring several subpuzzles~\cite{juels1999,cap}, we compare one job of amount \(a=1024\) with \(k=4\) independent jobs of amount \(a/k=256\). All four must succeed. Under independent uniform scores, each part succeeds with probability \(p=k/a\). The sum \(N_k\) of the sequential trial counts is negative binomial. For \(n\geq k\),
+\[
+  \Pr[N_k=n]=\binom{n-1}{k-1}p^k(1-p)^{n-k},\qquad
+  \mathbb{E}[N_k]=a,\qquad
+  \mathrm{Var}(N_k)=a^2/k-a .
+\]
+The model predicts that splitting cuts the 95th percentile from 3,067 to 1,983 evaluations. The verifier must still check every winning header.
+
+We used the embedded Scrypt WASM solver in one warm Node instance on the same desktop as the handler checks. Each part had a distinct deterministic synthetic job. We alternated condition order, discarded two warm-ups per condition, and recorded 128 trials per condition. Each search started at nonce zero. All finished within 16,384 attempts per part. The solve timer excluded header preparation. The verification timer included header reconstruction, native Scrypt, target comparison and fingerprinting for every part, excluding HTTP and replay-store access.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Yrrr rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Attempts} & \multicolumn{2}{c}{Solve (ms)} & Check (\(\mu\)s) \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-7}
+Jobs & Model p95 & Mean & p95 & Mean & p95 & Mean \\
+\midrule
+\(1\times1024\) & 3,067 & 1,111 & 3,635 & 365 & 1,191 & 215 \\
+\(4\times256\) & 1,983 & 1,089 & 2,144 & 361 & 710 & 715 \\
+\bottomrule
+\end{tabularx}
+\caption{Sequential Scrypt subpuzzles with equal expected work. Times cover the entire set of jobs in each trial. The observed tail varies with the sampled jobs and device speed.}
+\label{tab:split}
+\end{table}
+
+In Table~\ref{tab:split}, the observed p95 fell by 40\% while mean checking time grew by \(3.3\times\). Timing ratios include implementation overhead. The number of required successful checks grew exactly fourfold. Sampling variability is visible in the gap between modeled and observed quantiles. This experiment changes the latency distribution without addressing specialized hardware. A deployment would need a versioned offer binding every part to a distinct index and a single redemption, with a separate verifier capacity budget. The current protocol accepts one work proof per offer.
+
+\subsection{Proof choice at similar client latency}
+\label{sec:work}
+
+Equi-X combines HashX with an Equihash-derived sum tree. Tor applies an effort threshold and queue discipline~\cite{equihash,torcommon,torequix}. HashWX generates integer hash programs for blocks of nonces and supports a WASM compiler~\cite{hashwx}. The experimental ArxTree solver specializes a program per epoch, performs keyed work at collision-tree merges and submits a 27-byte witness. The gateway's two built-in mining profiles do not include these alternatives. The comparison measures complete solver implementations. It cannot isolate the effect of an individual instruction or merge rule.
+
+The saved pilot interleaves 64 fresh challenges per profile in one warmed Node V8 worker on the i9-13900KF. Calibration targeted the mean of a preliminary ArxTree run. Equi-X used effort 105. HashWX used one challenge of difficulty 255,502 and changed programs every 65,536 nonces. ArxTree used one fixed epoch and difficulty one. We rechecked all 192 saved solutions using the JavaScript ArxTree verifier, the native Equi-X verifier with a separate four-byte BLAKE2b effort test, and the interpreted HashWX implementation. The deadlines in Table~\ref{tab:solve} start at solver entry. They exclude browser startup, HTTP and origin service.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Yrrr rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Time (ms)} & \multicolumn{3}{c}{Completed out of 64 by} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Profile & Mean & p50 & p95 & 250 ms & 500 ms & 1 s \\
+\midrule
+ArxTree & 580 & 457 & 936 & 0 & 49 & 61 \\
+Equi-X & 602 & 371 & 1,776 & 24 & 37 & 53 \\
+HashWX & 545 & 443 & 1,404 & 20 & 37 & 55 \\
+\bottomrule
+\end{tabularx}
+\caption{Desktop WASM compute pilot. The observed means are within 6\% of the ArxTree mean. Each deadline counts completions in the same 64 samples for that profile.}
+\label{tab:solve}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.88\linewidth, height=58mm,
+    xmin=0, xmax=2500, ymin=0, ymax=1.02,
+    xlabel={Solve time (ms)}, ylabel={Fraction of solves},
+    xtick={0,500,1000,1500,2000,2500},
+    ytick={0,0.25,0.5,0.75,1},
+    grid=major, major grid style={black!10},
+    axis line style={black!55}, tick style={black!55},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize},
+    xticklabel style={/pgf/number format/1000 sep={}}, scaled x ticks=false,
+    legend pos=south east, legend cell align=left,
+    legend style={font=\scriptsize, draw=black!25, fill=white, row sep=1pt},
+]
+\addplot[const plot, line width=1.1pt, color=seriesA] coordinates {(0,0) (444.8,0.0156) (446.4,0.0313) (446.5,0.0469) (446.6,0.0625) (447.3,0.0781) (447.3,0.0938) (448.6,0.1094) (448.8,0.1250) (450.7,0.1406) (450.8,0.1563) (451.0,0.1719) (452.3,0.1875) (452.4,0.2031) (452.5,0.2188) (452.8,0.2344) (452.9,0.2500) (453.0,0.2656) (453.3,0.2813) (453.5,0.2969) (453.6,0.3125) (453.9,0.3281) (454.2,0.3438) (454.3,0.3594) (454.6,0.3750) (455.1,0.3906) (455.1,0.4063) (455.1,0.4219) (455.3,0.4375) (455.8,0.4531) (456.0,0.4688) (456.2,0.4844) (456.9,0.5000) (457.2,0.5156) (457.4,0.5313) (457.6,0.5469) (457.9,0.5625) (458.3,0.5781) (458.7,0.5938) (458.7,0.6094) (459.1,0.6250) (459.1,0.6406) (459.2,0.6563) (459.5,0.6719) (460.0,0.6875) (460.9,0.7031) (461.2,0.7188) (461.7,0.7344) (461.8,0.7500) (464.4,0.7656) (895.1,0.7813) (898.7,0.7969) (903.8,0.8125) (904.5,0.8281) (907.8,0.8438) (908.4,0.8594) (918.6,0.8750) (919.5,0.8906) (920.1,0.9063) (923.0,0.9219) (931.3,0.9375) (936.0,0.9531) (1121.5,0.9688) (1353.8,0.9844) (1368.1,1.0000) (2600,1)};
+\addlegendentry{ArxTree, difficulty 1}
+\addplot[const plot, line width=1.1pt, color=seriesB, dashed] coordinates {(0,0) (12.4,0.0156) (23.8,0.0313) (23.9,0.0469) (24.6,0.0625) (35.5,0.0781) (36.1,0.0938) (36.1,0.1094) (61.4,0.1250) (121.9,0.1406) (123.1,0.1563) (127.7,0.1719) (132.8,0.1875) (145.7,0.2031) (156.4,0.2188) (156.5,0.2344) (157.7,0.2500) (180.2,0.2656) (181.5,0.2813) (200.4,0.2969) (201.0,0.3125) (211.0,0.3281) (221.5,0.3438) (225.6,0.3594) (238.2,0.3750) (250.8,0.3906) (268.0,0.4063) (275.0,0.4219) (285.2,0.4375) (287.1,0.4531) (313.2,0.4688) (347.5,0.4844) (370.7,0.5000) (407.5,0.5156) (417.1,0.5313) (420.6,0.5469) (449.4,0.5625) (479.3,0.5781) (534.2,0.5938) (564.6,0.6094) (573.7,0.6250) (582.7,0.6406) (626.1,0.6563) (662.6,0.6719) (667.4,0.6875) (677.8,0.7031) (701.1,0.7188) (719.8,0.7344) (722.1,0.7500) (765.9,0.7656) (789.8,0.7813) (865.2,0.7969) (898.9,0.8125) (943.0,0.8281) (1015.7,0.8438) (1070.2,0.8594) (1102.7,0.8750) (1175.3,0.8906) (1217.3,0.9063) (1226.7,0.9219) (1605.9,0.9375) (1775.6,0.9531) (1795.1,0.9688) (2666.9,0.9844) (4997.3,1.0000) (2600,1)};
+\addlegendentry{Equi-X, Tor effort 105}
+\addplot[const plot, line width=1.1pt, color=seriesC, dash dot] coordinates {(0,0) (3.8,0.0156) (15.3,0.0313) (30.9,0.0469) (32.3,0.0625) (34.9,0.0781) (42.5,0.0938) (46.8,0.1094) (48.1,0.1250) (50.9,0.1406) (64.7,0.1563) (91.0,0.1719) (103.3,0.1875) (110.3,0.2031) (114.9,0.2188) (171.1,0.2344) (215.1,0.2500) (218.8,0.2656) (233.3,0.2813) (235.2,0.2969) (243.7,0.3125) (260.3,0.3281) (269.7,0.3438) (280.2,0.3594) (308.2,0.3750) (325.0,0.3906) (326.1,0.4063) (339.7,0.4219) (344.2,0.4375) (352.3,0.4531) (416.8,0.4688) (442.3,0.4844) (442.9,0.5000) (457.7,0.5156) (469.6,0.5313) (469.9,0.5469) (483.9,0.5625) (496.3,0.5781) (532.2,0.5938) (538.4,0.6094) (610.4,0.6250) (620.2,0.6406) (639.1,0.6563) (748.7,0.6719) (762.5,0.6875) (774.3,0.7031) (801.3,0.7188) (803.7,0.7344) (808.6,0.7500) (820.8,0.7656) (842.8,0.7813) (849.4,0.7969) (855.0,0.8125) (862.0,0.8281) (863.1,0.8438) (869.8,0.8594) (1031.0,0.8750) (1084.2,0.8906) (1160.7,0.9063) (1166.0,0.9219) (1305.2,0.9375) (1404.2,0.9531) (1562.4,0.9688) (1882.9,0.9844) (2067.5,1.0000) (2600,1)};
+\addlegendentry{HashWX, one challenge}
+\addplot[domain=0:2500, samples=200, black!55, line width=0.6pt] {1-exp(-x/580)};
+\addlegendentry{Exponential, 580 ms mean}
+\draw[black!45, densely dashed] (axis cs:0,0.95) -- (axis cs:2500,0.95);
+\node[font=\scriptsize, text=black!70, anchor=north east, inner sep=2pt] at (axis cs:2500,0.95) {p95};
+\end{axis}
+\end{tikzpicture}
+\caption{Empirical completion curves for Table~\ref{tab:solve}. The smooth exponential curve is a reference distribution. Two Equi-X samples exceed the 2.5-second plotting range, with a maximum of 5.0 seconds.}
+\label{fig:cdf}
+\end{figure}
+
+At 250~ms Equi-X completed the most challenges. At 500~ms and one second ArxTree completed the most. ArxTree required one graph in 49 trials, two in 13 and three in two. The fastest observed solve took 445~ms. The step in Figure~\ref{fig:cdf} therefore reflects graph granularity. Lowering a post-tree difficulty threshold cannot make the first graph cheaper. If we model each one-second outcome as an independent Bernoulli trial, the marginal 95\% Wilson intervals are 87.1--98.4\% for ArxTree, 71.8--90.1\% for Equi-X and 75.4--92.4\% for HashWX. The intervals describe sampling uncertainty under that model. They exclude device and epoch variation. The runs share a host and paired challenge seeds, so these intervals do not test pairwise superiority.
+
+\paragraph{Hardware sensitivity.}
+The saved RTX 4070 Ti sweep reached 157.78 ArxTree graphs/s with a kernel specialized for one epoch. A separate check found a usable witness in 51 of 60 graphs. Counting at most one success per graph gives \(157.78(51/60)=134.1\) estimated proofs/s. The dynamic kernel reached 120.06 graphs/s, or 102.1 estimated proofs/s at the same yield. The fresh-program Equi-X run produced 2,356.42 candidate solutions/s. At effort 105 this gives \(2356.42/105=22.4\) estimated proofs/s under uniform scores. Multiplying by \(602.35/579.54\) gives 23.3 proofs/s at the ArxTree worker mean if expected effort scales linearly.
+
+On these assumptions the GPU produces about \(5.7\times\) as many ArxTree proofs as Equi-X proofs with epoch specialization, or \(4.4\times\) with the dynamic kernel. A comparison against a 32-thread native CPU answers a different question from comparison against one client worker. These are modeled proof rates from separate runs. They omit HTTP, power prices, scheduling, queue time and session reuse. They do not bound the best available implementation. We exclude a fixed-program Equi-X sweep because these challenges require fresh programs. HashWX lacks a comparable same-device GPU measurement~\cite{hashwx}.
+
+\paragraph{Caching and admission cost.}
+The GPU can retain intermediate values while the original client recomputes them. We implemented the same optimization in WASM. A second Node worker pilot repeated the 64 ArxTree challenges with caching and produced identical proofs and attempt counts. ArxTree, Equi-X and HashWX averaged 263.80, 291.19 and 238.22~ms respectively. Their p95 values were 423.34, 885.63 and 630.99~ms. At Equi-X effort 44 the equal-mean model now gives \(1.73\)--\(2.27\times\) as many ArxTree proofs per GPU-second. Holding the original Equi-X calibration fixed gives \(1.99\)--\(2.62\times\). The difference illustrates sensitivity to finite-sample means. Faster client software alone leaves GPU throughput for a fixed challenge unchanged.
+
+We therefore tested an admission policy requiring two difficulty-one proofs. Each header binds the profile, epoch seed, job digest, part count and position. In a separate interleaved experiment one warmed Node worker processed 64 job digests per configuration. Caching raised linear memory from 13.625 to 31.625~MiB and reduced the single-proof mean from 507.27 to 230.77~ms. Sequential pairs reused the workspace and averaged 483.83~ms. Of 64 paired jobs, 62 finished within one second, compared with all 64 original jobs. Each pair requires 54 witness bytes and two successful checks. Assuming independent work, the same GPU model yields 51.03--67.06 pairs/s. Relative to Equi-X at that mean using the original calibration, the remaining advantage is \(1.83\)--\(2.40\times\). We have no paired GPU or cached browser measurements. The gateway does not enable this experimental policy.
+
+\paragraph{ArxTree compatibility and verification.}
+The fixed tree (\path{quai/arxtree-v1}) hashes a 32-byte header digest and a 27-byte witness. The epoch tree (\path{quai/arxtree-epoch-v1}) prepends a 32-byte seed and changes the merge computation. We use the epoch tree throughout the solver study. Tests cover cross-profile rejection on a shared header. A verifier must derive the authorized profile, seed and challenge from authenticated context.
+
+In a separate desktop Chromium run the index solver used 13.63~MiB and completed 60 trials with a mean of 575.03~ms and p95 of 951.7~ms. The Node WASM verifier uses one 64~KiB linear-memory page with a reported 1,152-byte scratch budget. It took 3.32~\(\mu\)s for a valid proof and 3.21~\(\mu\)s for a late tree failure. Verification avoids the solver dataset, but late failures can still cost nearly a full check.
+
+The mixer exit maps four 64-bit words to two. For any output and fixed rotations, choosing the last two input words determines the first two uniquely. Each output therefore has \(2^{128}\) preimages over the unrestricted register space. The exit cannot be bijective. Reachable inputs are constrained, so this observation alone does not demonstrate a practical shortcut. Neither rotation nor measured GPU throughput establishes a lower bound on solving cost. Independent cryptanalysis across seeds and measurements of candidate loss at the solver's bucket limits remain necessary.
+
+\section{A second deployment boundary}
+\label{sec:forms}
+
+For a site that can install application code but cannot deploy an edge proxy, we built a separate WordPress form plugin. It applies to standard sign-in, registration, password recovery requests and anonymous comments. This design moves the admission decision inside PHP. It can gate downstream operations on those forms, but the server already paid for connection handling and application startup. Fetching a challenge is itself an additional WordPress request. The gateway results above cannot establish a net benefit at this boundary.
+
+\paragraph{One check per submission.}
+The site signs a timestamp and 76 random bytes with an HMAC scoped to the site and form. On submission, the browser appends a four-byte little-endian counter and evaluates double SHA-256. The verifier interprets the digest as a little-endian integer and accepts a value below \(2^{242}\) within 180 seconds of issuance. A unique database insertion binds redemption to the challenge, so two answers for one ticket compete for the same record. A successful check authorizes one submission attempt. Authentication and application validation still apply. The form protocol has no transferable session, mining job, payment, or guarantee of an origin slot.
+
+\paragraph{Client cost and abandonment.}
+Under independent uniform digests, each trial succeeds with probability \(p=2^{-14}\). For a budget of \(b=262{,}144\) trials, the probability of exhaustion is \((1-p)^b\approx 1.12\times10^{-7}\), and the expected number of trials including failures is \((1-(1-p)^b)/p\). The browser also stops after a time budget. If it completes only \(k<b\) trials before timeout, the corresponding model uses \(k\) in place of \(b\). These are model predictions. Device speed, network delay, blocked scripts and theme compatibility can dominate observed failures. A paired field study should report eligible submissions, checks started, completions, application outcomes and user retries by device class, alongside PHP time and database writes. Observe mode permits form processing despite a missing proof, which permits measuring coverage before enforcement. A valid proof establishes computational expenditure only.
+
+\section{Implications and remaining evaluation}
+\label{sec:discussion}
+
+\paragraph{An operating point depends on the route.}
+A proof serves different purposes for an interactive session and a metered API. For browsing, a grant amortizes solving over several requests. A grant allowing \(k\) comparable origin operations can also amortize an adversary's cost by up to \(k\), subject to the grant's rate and expiry. For a per-call route, a client must acquire a fresh credential on each call. If a device costs \(c\) per hour and produces \(r\) usable proofs per second, its compute-only cost per proof is \(c/(3600r)\). This relation makes the GPU sensitivity useful for comparing policies. It also shows why multiplied benchmark ratios alone cannot establish economic deterrence. A scraper may buy or reuse grants, choose another device, or value the retrieved data enough to pay.
+
+For an idealized mining device evaluating \(h\) independent scores per second at amount \(a\), the expected qualifying rate is approximately \(h/a\). The operator must measure effective end-to-end throughput before converting this quantity into an economic claim. In particular, all routes that share a grant contribute to its value. We propose recording origin CPU time and bytes per redeemed grant alongside proof cost. An operator can then compare a route-specific budget with a policy that prices every call. The split experiment changes variance while leaving this expected-work calculation intact.
+
+\paragraph{Admission and verifier work need separate budgets.}
+The current Node verifier calls synchronous Scrypt. A counter around synchronous work cannot keep the event loop responsive during that work. A bounded worker queue could screen syntax and authenticity first, offload verification, then recheck freshness and replay state at the owner before committing. The owner must make the last replay check and consumption indivisible, require a lease for a metered commitment and preserve the browser-grant exception. Backpressure should cover pending checks, queued clients and buffered response bytes independently.
+
+For the next experiment, randomize repeated runs of a common origin workload across four policies covering rate limiting alone, work alone, waiting alone and the combined policy. Keep origin slots and the client mix fixed. For each client class report the fraction of arrivals completed by a prespecified deadline, counting timeout and abandonment as failures. Also report origin calls per completed navigation, checks per admission, p99 event-loop delay, queue losses, expired proofs and commitments followed by errors. Repeat on phones and desktops and vary the mix of established and new sessions. This design can distinguish a verifier bottleneck from an origin bottleneck.
+
+\paragraph{Distributed operation has two distinct questions.}
+Independent deployment can be checked by starting separate nodes with their own policy and keys. Service continuity for a single origin behind several independently operated nodes requires routing decisions, explicit budgets, and a rule for deciding which owner may accept given credentials. A failover experiment should report what happens when a node disappears after issuing an offer, after accepting a retry, and while a browser is queued. The system should make reopening a queue or challenge visible to the client. A two-edge experiment would test these properties. The present implementation and experiments support operator independence and local semantics.
+
+\paragraph{Naming and routing remain outside the design.}
+DNS and IP routing decide which gateway receives a request before any gateway sees it. A site running \cf still depends on its registrar, its authoritative DNS provider, and its upstream networks, and none of the experiments here change that. Several independent operators fronting one origin would need a way to publish all of their gateways under the site's name and to withdraw one that fails or misbehaves. Multi-signer DNSSEC lets more than one provider serve and sign the same zone~\cite{rfc8901}. It removes dependence on a single DNS operator but leaves the registrar in place. Blockchain namespaces go further and move the registry itself onto a chain. Namecoin, a Bitcoin fork that is merged-mined with Bitcoin, is the longest-running example; a measurement study found that very few of its registered names served meaningful content and that most were held speculatively~\cite{kalodner2015}. Both approaches decide who may publish addresses for a name. Neither decides how quickly clients leave a failed gateway, which depends on record lifetimes, resolver caching, and client retry behavior. The two-edge experiment above should therefore include a naming configuration and measure how long clients keep reaching a withdrawn gateway.
+
+\paragraph{Measurement scope.}
+This work uses synthetic local traffic and includes no measurements on external sites or unsuspecting users. The voucher test uses the built-in simulation. Optional mining integration does not imply that all solves earn value or that the checked prototype changes Quai consensus. Browser accessibility, energy on low-end devices, distribution across existing and new sessions, and deployments with real network and origin failure are open. Operation also depends on upstream reachability, so this design addresses application-layer admission rather than furnishing last-mile bandwidth.
+
+\section{Related work}
+
+\paragraph{Client work and scarce resources.}
+Juels and Brainard placed cryptographic puzzles ahead of connection state allocation~\cite{juels1999}. Portcullis used work to share scarce connection-setup capacity~\cite{parno2007}, while Speak-up allocated a scarce application service in proportion to a client contribution measured in bandwidth~\cite{walfish2006}. Tor's deployed onion-service design combines adjustable puzzle effort with an effort-priority queue and replay checks~\cite{torcommon,torequix}. Equihash and Equi-X demonstrate the use of asymmetric collision puzzles for fast checking~\cite{equihash,torequix}. \cf applies client work in an HTTP design that also covers reusable browser sessions and per-call commitments.
+
+\paragraph{Proof of work beyond admission.}
+Cryptocurrencies turned the hash search into a consensus mechanism~\cite{nakamoto2008}, and merged mining lets one search serve several chains at once~\cite{judmayer2017}. Quai's SOAP extends merged mining to SHA-256 and Scrypt hardware~\cite{quaisoap}, and proportional reward splitting pays miners from recorded workshares rather than from blocks alone~\cite{aumayr2026}. \cf runs in the opposite direction. It reuses a mining job format for admission, and admission work becomes a pool share only when it also meets the pool's much harder target.
+
+\paragraph{Overload management and waiting.}
+Stage-based overload control admits work according to resource bottlenecks and supports class differentiation~\cite{welsh2003}. RainCheck Filter uses signed retry tokens to preserve priority during denial of service and flash crowds and provides waiting-time guarantees in its model~\cite{kung2015}. \cf maintains a local waiting-room ledger and distinguishes shared origin slots from class reserves. It uses waiting as a policy tool for new sessions and does not derive RainCheck's waiting-time guarantees.
+
+\paragraph{Web challenges and HTTP payment.}
+Anubis deploys a browser challenge in front of websites~\cite{anubis}. Cap uses a browser-capable HashWX implementation, including configurations that split effort across several puzzles~\cite{cap,hashwx}. Self-hosted gateways such as OpenFlare also put edge policy in operators' hands and coordinate a fleet through an operator-managed control plane~\cite{openflare}. x402 defines a payment negotiation and settlement interface, and analysis of deployed facilitators identifies authorization, commitment, and recovery as security-sensitive boundaries~\cite{x402,wang2026}. The \cf study concerns when a locally operated gateway commits a credential relative to capacity and what happens to browsers during the same surge. Simulated local voucher results cover only the local state machine.
+
+\section{Conclusion}
+
+\cf gives each operator control of issuance, redemption and local capacity. What a proof earns determines how the client should retry. A browser can keep its place with a grant, while a metered client can retain an unspent proof yet lose its value to expiry. The measurements also identify a cost for shortening the solve tail. Splitting Scrypt work increased verifier time, and a solver that performed well at a one-second deadline produced no completions within 250~ms. These results support evaluating work, waiting and verifier load together. The remaining deployment question is how many legitimate operations finish on time under sustained contention.
+
+\appendix
+\section{Artifacts and reproduction}
+
+The accompanying release includes the handler check, raw outcomes and source fingerprints. In an extracted source archive, run \code{node research/admission-check.mjs} from the software root. The published form profile is separate from the HTTP experiments. The randomized solver comparison remains an offline research artifact. Only Scrypt and SHA-256d are offered as gateway work profiles.
+
+The scripts in \path{x402-shield-planning/paper/} use the adjacent workspace trees \path{antiflare/proofpass/} and \path{arxtree-prototype/}. Use Node v24.22.1 to match the study. From the paper directory run the following offline commands. Each writes JSON to standard output.
+\begin{quote}\small
+\code{node admission-check.mjs}\\
+\code{node work-distribution.mjs}\\
+\code{node solve-deadlines.mjs}
+\end{quote}
+The first records the source hashes and the handler outcomes. Repeating it with \code{-{}-standalone} selects the separate \path{proofpass/} checkout. The two directories contain the same gateway and client source bytes in this release. The repeated check detects packaging drift and supplies no independent replication. The second records the module hash, individual trials and model quantiles. The third reanalyzes \path{dist/matched-latency-results.json} from the epoch prototype. It checks ArxTree and the Equi-X effort predicate by default. For all proof checks append the paths to the matching HashWX WASM build and the native \code{equix\_bench} executable, in that order. The saved analysis used both. The HashWX binary came from Cap revision \code{74b567a3} and is identified by SHA-256 in the input.
+
+The epoch prototype records the cached pilot in \path{dist/matched-cached-results.json} and the paired trials in \path{dist/admission-results.json}. Run \code{node bench/report.mjs -{}-check} there to check the generated tables against the archived data. The inputs in its \path{dist/} directory also include \path{proofpass-e2e-results.json}, \path{benchmark-results.json}, \path{cuda-benchmark-results.json} and \path{equix-comparison-results.json}. The HTTP and GPU figures use those historical measurements. The loopback harness imports the standalone gateway and injects the experimental verifiers. We did not rerun the network or GPU benchmarks. The fixed-tree copy in \path{antiflare/arxtree-prototype/} is incompatible with the epoch study. A release artifact should pin both source trees and all external dependencies.
+
+\small
+\begin{thebibliography}{99}
+
+\bibitem{ppspec}
+Dominant Strategies.
+\newblock ProofPass network design, CF-STD-2026.12, revision
+\href{https://github.com/dominant-strategies/proofpass-spec/tree/e202aeedb98ab7b73b9811a4deb7aa66797cedc1}{e202aee}, 2026.
+\newblock Admission overhead, settlement ownership and independent edge operation.
+
+\bibitem{juels1999}
+Ari Juels and John Brainard.
+\newblock Client Puzzles: A Cryptographic Countermeasure Against Connection Depletion Attacks.
+\newblock \emph{NDSS}, 1999.
+\newblock \href{https://www.ndss-symposium.org/wp-content/uploads/2017/09/A-Cryptographic-Defense-Against-Connection-Depletion-Attacks-Ari-Juels.pdf}{Paper}.
+
+\bibitem{parno2007}
+Bryan Parno, Dan Wendlandt, Elaine Shi, Adrian Perrig, Bruce Maggs, and Yih-Chun Hu.
+\newblock Portcullis: Protecting Connection Setup from Denial-of-Capability Attacks.
+\newblock \emph{ACM SIGCOMM}, 2007.
+\newblock \href{https://www.andrew.cmu.edu/user/bparno/papers/portcullis.pdf}{Paper}.
+
+\bibitem{anubis}
+Techaro.
+\newblock Anubis.
+\newblock \href{https://github.com/TecharoHQ/anubis}{Project repository}.
+
+\bibitem{cap}
+Cap.
+\newblock HashWX integration and measurements.
+\newblock \href{https://trycap.dev/guide/hashwx}{Project documentation}.
+
+\bibitem{dwork1992}
+Cynthia Dwork and Moni Naor.
+\newblock Pricing via Processing or Combatting Junk Mail.
+\newblock \emph{CRYPTO}, LNCS 740, pages 139--147, 1992.
+
+\bibitem{back2002}
+Adam Back.
+\newblock Hashcash: A Denial of Service Counter-Measure.
+\newblock Technical report, 2002.
+\newblock \href{http://www.hashcash.org/papers/hashcash.pdf}{Paper}.
+
+\bibitem{laurie2004}
+Ben Laurie and Richard Clayton.
+\newblock ``Proof-of-Work'' Proves Not to Work.
+\newblock \emph{Workshop on the Economics of Information Security (WEIS)}, 2004.
+
+\bibitem{nakamoto2008}
+Satoshi Nakamoto.
+\newblock Bitcoin: A Peer-to-Peer Electronic Cash System.
+\newblock 2008.
+\newblock \href{https://bitcoin.org/bitcoin.pdf}{Paper}.
+
+\bibitem{rosenfeld2011}
+Meni Rosenfeld.
+\newblock Analysis of Bitcoin Pooled Mining Reward Systems.
+\newblock arXiv:1112.4980, 2011.
+\newblock \href{https://arxiv.org/abs/1112.4980}{arXiv}.
+
+\bibitem{bip22}
+Luke Dashjr.
+\newblock getblocktemplate -- Fundamentals.
+\newblock Bitcoin Improvement Proposal 22, 2012.
+\newblock \href{https://github.com/bitcoin/bips/blob/master/bip-0022.mediawiki}{BIP}.
+
+\bibitem{braiins2024}
+Braiins.
+\newblock Past and Future of Bitcoin Mining Protocols: Stratum V2 Overview.
+\newblock 2024.
+\newblock \href{https://braiins.com/blog/past-and-future-of-bitcoin-mining-protocols-stratum-v2-overview}{Article}.
+
+\bibitem{taylor2017}
+Michael Bedford Taylor.
+\newblock The Evolution of Bitcoin Hardware.
+\newblock \emph{IEEE Computer}, 50(9):58--66, 2017.
+
+\bibitem{percival2009}
+Colin Percival.
+\newblock Stronger Key Derivation via Sequential Memory-Hard Functions.
+\newblock \emph{BSDCan}, 2009.
+\newblock \href{https://www.tarsnap.com/scrypt/scrypt.pdf}{Paper}.
+
+\bibitem{rfc7914}
+Colin Percival and Simon Josefsson.
+\newblock The scrypt Password-Based Key Derivation Function.
+\newblock RFC 7914, 2016.
+\newblock \href{https://www.rfc-editor.org/rfc/rfc7914.html}{RFC}.
+
+\bibitem{litecoin}
+Litecoin Project.
+\newblock Litecoin Core.
+\newblock \href{https://github.com/litecoin-project/litecoin}{Project repository}.
+
+\bibitem{quaidocs}
+Quai Network.
+\newblock SHA \& Scrypt Mining.
+\newblock \href{https://docs.qu.ai/guides/miner/sha-scrypt-mining}{Documentation}.
+
+\bibitem{eip1057}
+Greg Colvin, Andrea Lanfranchi, Michael Carter, and IfDefElse.
+\newblock EIP-1057: ProgPoW, a Programmatic Proof-of-Work.
+\newblock Ethereum Improvement Proposal, 2018.
+\newblock \href{https://eips.ethereum.org/EIPS/eip-1057}{EIP}.
+
+\bibitem{randomx}
+tevador et al.
+\newblock RandomX.
+\newblock 2019.
+\newblock \href{https://github.com/tevador/RandomX}{Project repository}.
+
+\bibitem{hashcore2019}
+Yanni Georghiades, Steven Flolid, and Sriram Vishwanath.
+\newblock HashCore: Proof-of-Work Functions for General Purpose Processors.
+\newblock \emph{IEEE International Conference on Distributed Computing Systems (ICDCS)}, pages 1951--1959, 2019.
+\newblock \href{https://arxiv.org/abs/1902.00112}{arXiv}.
+
+\bibitem{judmayer2017}
+Aljosha Judmayer, Alexei Zamyatin, Nicholas Stifter, Artemios G. Voyiatzis, and Edgar Weippl.
+\newblock Merged Mining: Curse or Cure?
+\newblock \emph{Data Privacy Management, Cryptocurrencies and Blockchain Technology (CBT workshop)}, LNCS 10436, pages 316--333, 2017.
+\newblock \href{https://eprint.iacr.org/2017/791}{ePrint}.
+
+\bibitem{quaisoap}
+Quai Network.
+\newblock Project SOAP Launches on Quai Network: Turning Merge-Mining Into Continuous QUAI Buybacks.
+\newblock December 18, 2025.
+\newblock \href{https://qu.ai/blog/project-soap-launches-on-quai-mainnet}{Announcement}.
+
+\bibitem{aumayr2026}
+Lukas Aumayr, Zeta Avarikioti, Dimitris Karakostas, Karl Kreder, and Shreekara Shastry.
+\newblock Optimal Reward Allocation via Proportional Splitting.
+\newblock \emph{Conference on Advances in Financial Technologies (AFT)}, LIPIcs 395, article 30, 2026.
+\newblock Preprint arXiv:2503.10185, 2025.
+\newblock \href{https://arxiv.org/abs/2503.10185}{arXiv}.
+
+\bibitem{rfc9110}
+Roy T. Fielding, Mark Nottingham, and Julian Reschke, editors.
+\newblock HTTP Semantics.
+\newblock RFC 9110, 2022.
+\newblock \href{https://www.rfc-editor.org/rfc/rfc9110.html}{RFC}.
+
+\bibitem{x402}
+x402 Foundation.
+\newblock x402 specification, version 2.
+\newblock \href{https://github.com/x402-foundation/x402/blob/main/specs/x402-specification-v2.md}{Specification}.
+
+\bibitem{x402http}
+x402 Foundation.
+\newblock HTTP transport for x402.
+\newblock \href{https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/http.md}{Specification}.
+
+\bibitem{x402work}
+Dominant Strategies.
+\newblock Proposed x402 work scheme.
+\newblock \href{https://github.com/dominant-strategies/x402/pull/3}{Proposal}.
+
+\bibitem{rfc2104}
+Hugo Krawczyk, Mihir Bellare, and Ran Canetti.
+\newblock HMAC: Keyed-Hashing for Message Authentication.
+\newblock RFC 2104, 1997.
+\newblock \href{https://www.rfc-editor.org/rfc/rfc2104.html}{RFC}.
+
+\bibitem{wang2026}
+Qinying Wang, Yong Yang, Yuan Chen, Shouling Ji, and Mathias Payer.
+\newblock When HTTP 402 Meets the Blockchain: Risks on Emerging x402 Payments.
+\newblock \emph{USENIX Security}, 2026.
+\newblock \href{https://arxiv.org/abs/2607.19545}{Paper}.
+
+\bibitem{equihash}
+Alex Biryukov and Dmitry Khovratovich.
+\newblock Equihash: Asymmetric Proof-of-Work Based on the Generalized Birthday Problem.
+\newblock \emph{NDSS}, 2016.
+\newblock \href{https://www.ndss-symposium.org/wp-content/uploads/2017/09/equihash-asymmetric-proof-of-work-based-generalized-birthday-problem.pdf}{Paper}.
+
+\bibitem{torcommon}
+The Tor Project.
+\newblock Onion service proof-of-work common protocol.
+\newblock \href{https://spec.torproject.org/hspow-spec/common-protocol.html}{Specification}.
+
+\bibitem{torequix}
+The Tor Project.
+\newblock Onion service proof-of-work, version 1, Equi-X and Blake2b.
+\newblock \href{https://spec.torproject.org/hspow-spec/v1-equix.html}{Specification}.
+
+\bibitem{hashwx}
+Tevador.
+\newblock HashWX.
+\newblock \href{https://github.com/tevador/hashwx}{Project repository and benchmarks}.
+
+\bibitem{rfc8901}
+Shumon Huque et al.
+\newblock Multi-Signer DNSSEC Models.
+\newblock RFC 8901, 2020.
+\newblock \href{https://www.rfc-editor.org/rfc/rfc8901.html}{RFC}.
+
+\bibitem{kalodner2015}
+Harry Kalodner, Miles Carlsten, Paul Ellenbogen, Joseph Bonneau, and Arvind Narayanan.
+\newblock An Empirical Study of Namecoin and Lessons for Decentralized Namespace Design.
+\newblock \emph{Workshop on the Economics of Information Security (WEIS)}, 2015.
+
+\bibitem{walfish2006}
+Michael Walfish, Mythili Vutukuru, Hari Balakrishnan, David Karger, and Scott Shenker.
+\newblock DDoS Defense by Offense.
+\newblock \emph{ACM SIGCOMM}, 2006.
+\newblock \href{https://www.cs.columbia.edu/~danr/6772/papers/d-by-o.pdf}{Paper}.
+
+\bibitem{welsh2003}
+Matt Welsh and David Culler.
+\newblock Adaptive Overload Control for Busy Internet Servers.
+\newblock \emph{USENIX Symposium on Internet Technologies and Systems}, 2003.
+\newblock \href{https://www.usenix.org/legacy/event/usits03/tech/full_papers/welsh/welsh.pdf}{Paper}.
+
+\bibitem{kung2015}
+Yi-Hsuan Kung, Taeho Lee, Po-Ning Tseng, Hsu-Chun Hsiao, Tiffany Hyun-Jin Kim, Soo Bum Lee, Yue-Hsun Lin, and Adrian Perrig.
+\newblock A Practical System for Guaranteed Access in the Presence of DDoS Attacks and Flash Crowds.
+\newblock \emph{IEEE International Conference on Network Protocols}, 2015.
+\newblock \href{https://netsec.ethz.ch/publications/papers/raincheck.pdf}{Paper}.
+
+\bibitem{openflare}
+OpenFlare contributors.
+\newblock OpenFlare.
+\newblock \href{https://github.com/Rain-kl/OpenFlare}{Project repository}.
+
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,10 @@
+node_modules/
+target/
+.local/
+*.log
+*.pid
+.DS_Store
+.proofpass-wallet.json
+.*-wallet.json
+*.wallet.json
+dist/

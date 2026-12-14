@@ -1,0 +1,11 @@
+{
+  "name": "@proofpass/fetch",
+  "version": "0.1.0",
+  "description": "Auto-paying HTTP 402 fetch() client for ProofPass (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  }
+}

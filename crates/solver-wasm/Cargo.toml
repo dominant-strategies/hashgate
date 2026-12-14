@@ -1,0 +1,10 @@
+[package]
+name = "x402-solver-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+x402-solver-core = { path = "../solver-core" }

@@ -1,0 +1,3419 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import http from "node:http";
+import net from "node:net";
+import dns from "node:dns/promises";
+import { createECDH, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+import { createTelemetry, isPrivateAddress } from "./telemetry.mjs";
+import { createDurableLogs } from "./durable-logs.mjs";
+import { createFleetPolicy } from "./fleet-policy.mjs";
+import { requestPrivateOrigin, validateOriginSocket } from "./private-origin.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const embeddedDir = existsSync(path.join(here, "interstitial.html")) ? here : path.resolve(here, "..", "embedded");
+
+const sha256 = (b) => createHash("sha256").update(b).digest();
+const sha256d = (b) => sha256(sha256(b));
+const b64Json = (v) => Buffer.from(JSON.stringify(v)).toString("base64");
+
+const MASK64 = 0xffffffffffffffffn;
+const MAX_TARGET_256 = (1n << 256n) - 1n;
+const KECCAK_RC = [
+  0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n,
+  0x000000000000808bn, 0x0000000080000001n, 0x8000000080008081n, 0x8000000000008009n,
+  0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an,
+  0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n,
+  0x8000000000008002n, 0x8000000000000080n, 0x000000000000800an, 0x800000008000000an,
+  0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n,
+];
+const KECCAK_ROTC = [
+  1n, 3n, 6n, 10n, 15n, 21n, 28n, 36n, 45n, 55n, 2n, 14n,
+  27n, 41n, 56n, 8n, 25n, 43n, 62n, 18n, 39n, 61n, 20n, 44n,
+];
+const KECCAK_PILN = [
+  10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4,
+  15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
+];
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+function rotl64(x, n) {
+  return ((x << n) | (x >> (64n - n))) & MASK64;
+}
+
+function keccakF1600(st) {
+  const bc = new BigUint64Array(5);
+  for (let round = 0; round < 24; round++) {
+    for (let i = 0; i < 5; i++) {
+      bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
+    }
+    for (let i = 0; i < 5; i++) {
+      const t = bc[(i + 4) % 5] ^ rotl64(bc[(i + 1) % 5], 1n);
+      for (let j = 0; j < 25; j += 5) st[j + i] ^= t;
+    }
+    let t = st[1];
+    for (let i = 0; i < 24; i++) {
+      const j = KECCAK_PILN[i];
+      const prev = st[j];
+      st[j] = rotl64(t, KECCAK_ROTC[i]);
+      t = prev;
+    }
+    for (let j = 0; j < 25; j += 5) {
+      for (let i = 0; i < 5; i++) bc[i] = st[j + i];
+      for (let i = 0; i < 5; i++) {
+        st[j + i] ^= (~bc[(i + 1) % 5] & MASK64) & bc[(i + 2) % 5];
+      }
+    }
+    st[0] ^= KECCAK_RC[round];
+  }
+}
+
+export function keccak256(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  const st = new BigUint64Array(25);
+  let off = 0;
+  while (off + 136 <= buf.length) {
+    for (let i = 0; i < 17; i++) st[i] ^= buf.readBigUInt64LE(off + i * 8);
+    keccakF1600(st);
+    off += 136;
+  }
+  const last = Buffer.alloc(136);
+  buf.copy(last, 0, off);
+  last[buf.length - off] ^= 0x01;
+  last[135] ^= 0x80;
+  for (let i = 0; i < 17; i++) st[i] ^= last.readBigUInt64LE(i * 8);
+  keccakF1600(st);
+
+  const out = Buffer.alloc(32);
+  for (let i = 0; i < 4; i++) out.writeBigUInt64LE(st[i], i * 8);
+  return out;
+}
+
+export function deriveQuaiAddress(privateKeyHex) {
+  const clean = String(privateKeyHex ?? "").trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(clean)) throw new Error("Invalid 32-byte secp256k1 private key");
+  const scalar = BigInt("0x" + clean);
+  if (scalar <= 0n || scalar >= SECP256K1_N) throw new Error("secp256k1 scalar out of range");
+  const ecdh = createECDH("secp256k1");
+  ecdh.setPrivateKey(Buffer.from(clean, "hex"));
+  const pub = ecdh.getPublicKey();
+  const digest = keccak256(pub.subarray(1));
+  return "0x" + digest.subarray(12).toString("hex");
+}
+
+function generateCyprus1Keypair() {
+  for (let attempt = 0; attempt < 100_000; attempt++) {
+    const priv = randomBytes(32);
+    const scalar = BigInt("0x" + priv.toString("hex"));
+    if (scalar <= 0n || scalar >= SECP256K1_N) continue;
+    const privHex = "0x" + priv.toString("hex");
+    const address = deriveQuaiAddress(privHex);
+    if (/^0x00[0-7][0-9a-f]{37}$/.test(address)) {
+      return { address, privateKey: privHex };
+    }
+  }
+  throw new Error("Failed to grind Quai Cyprus-1 keypair within 100k attempts");
+}
+
+export function ensurePayToWallet(payTo, { walletPath = "" } = {}) {
+  const clean = String(payTo ?? "").trim().toLowerCase();
+  if (/^0x00[0-9a-f]{38}$/.test(clean)) {
+    return { address: clean, privateKey: null, walletPath: null, autoGenerated: false };
+  }
+
+  const resolvedPath = walletPath ? path.resolve(walletPath) : "";
+  if (resolvedPath && existsSync(resolvedPath)) {
+    try {
+      const saved = JSON.parse(readFileSync(resolvedPath, "utf8"));
+      if (saved?.privateKey) {
+        const derived = deriveQuaiAddress(saved.privateKey);
+        if (/^0x00[0-9a-f]{38}$/.test(derived)) {
+          return {
+            address: derived,
+            privateKey: "0x" + String(saved.privateKey).replace(/^0x/i, "").toLowerCase(),
+            walletPath: resolvedPath,
+            autoGenerated: true,
+            loadedFromDisk: true,
+          };
+        }
+      }
+    } catch {}
+  }
+
+  const generated = generateCyprus1Keypair();
+  if (resolvedPath) {
+    const payload =
+      JSON.stringify(
+        {
+          network: "quai:9",
+          shard: "cyprus-1",
+          address: generated.address,
+          privateKey: generated.privateKey,
+          createdAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ) + "\n";
+    writeFileSync(resolvedPath, payload, { mode: 0o600 });
+    try {
+      chmodSync(resolvedPath, 0o600);
+    } catch {}
+  }
+  return {
+    address: generated.address,
+    privateKey: generated.privateKey,
+    walletPath: resolvedPath || null,
+    autoGenerated: true,
+    loadedFromDisk: false,
+  };
+}
+
+function le32(hexStr) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(parseInt(String(hexStr).replace(/^0x/i, ""), 16) >>> 0);
+  return b;
+}
+
+export function buildQuaiHeader(w, sol) {
+  if (w.extraNonce2Size !== 4) throw new Error("extraNonce2Size must be 4");
+  if (!/^0x[0-9a-f]{8}$/.test(sol.extraNonce2) || !/^0x[0-9a-f]{8}$/.test(sol.time) || !/^0x[0-9a-f]{8}$/.test(sol.nonce)) {
+    throw new Error("invalid solution hex fields");
+  }
+  if (sol.time !== "0x" + w.time.toLowerCase()) throw new Error("time rolling not negotiated");
+  let merkle = sha256d(
+    Buffer.concat([
+      Buffer.from(w.coinbase1, "hex"),
+      Buffer.from(w.extraNonce1, "hex"),
+      Buffer.from(sol.extraNonce2.slice(2), "hex"),
+      Buffer.from(w.coinbase2, "hex"),
+    ]),
+  );
+  for (const br of w.merkleBranches ?? []) {
+    merkle = sha256d(Buffer.concat([merkle, Buffer.from(br, "hex")]));
+  }
+  const prev = Buffer.from(w.previousBlockHash, "hex");
+  for (let i = 0; i < 32; i += 4) prev.subarray(i, i + 4).reverse();
+  return Buffer.concat([le32(w.version), prev, merkle, le32(sol.time), le32(w.bits), le32(sol.nonce)]);
+}
+
+export function verifyWorkProof(profile, network, amountStr, work, sol) {
+  const header = buildQuaiHeader(work, sol);
+  const digest =
+    profile === "quai/sha256d-v1"
+      ? sha256d(header)
+      : profile === "quai/scrypt-v1"
+        ? scryptSync(header, header, 32, { N: 1024, r: 1, p: 1 })
+        : (() => {
+            throw new Error("unsupported profile");
+          })();
+  const score = BigInt("0x" + Buffer.from(digest).reverse().toString("hex"));
+  const target = (1n << 256n) / BigInt(amountStr) - 1n;
+  if (score > target) throw new Error("invalid_work_target");
+  const fp =
+    "0x" +
+    createHash("sha256")
+      .update(profile + "\0" + network + "\0")
+      .update(header)
+      .digest("hex");
+  return { score, fingerprint: fp };
+}
+
+export const WAF_RULES = [
+  { id: "OWASP-942100-SQLI", category: "SQL injection", description: "UNION SELECT, tautologies, stacked DROP TABLE and time-based SLEEP() probes", re: /(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|--\s|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))/i },
+  { id: "OWASP-941100-XSS", category: "Cross-site scripting", description: "<script> tags, javascript: URLs and inline on* event handlers", re: /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)/i },
+  { id: "OWASP-930100-LFI", category: "Path traversal / LFI", description: "../../ traversal, /etc/passwd and /proc/self/environ reads", re: /(\.\.\/\.\.\/|\/etc\/passwd\b|\/proc\/self\/environ\b|\.\.\\\.\.\\)/i },
+  { id: "OWASP-932100-RCE", category: "Command injection", description: "Shell chaining into cat/curl/wget/bash/nc and $(whoami)-style substitution", re: /(;\s*(cat|curl|wget|bash|sh|nc)\s|\$\(\s*(whoami|id|uname)\b)/i },
+  { id: "OWASP-934100-SSRF", category: "SSRF", description: "Cloud metadata endpoints (169.254.169.254, metadata.google.internal)", re: /(169\.254\.169\.254|metadata\.google\.internal)/i },
+];
+
+function normalizeForWaf(input) {
+  let s = String(input ?? "");
+  for (let i = 0; i < 3; i++) {
+    const plusDecoded = s.replace(/\+/g, " ");
+    try {
+      const next = decodeURIComponent(plusDecoded);
+      if (next === s) break;
+      s = next;
+    } catch {
+      s = plusDecoded.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    }
+  }
+  s = s
+    .replace(/\0/g, "")
+    .replace(/&#x([0-9a-fA-F]{1,4});?/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&#(\d{1,5});?/g, (_, d) => String.fromCharCode(Number(d)))
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\s+/g, " ");
+  return s;
+}
+
+export function inspectWaf(rawUrl, userAgent, bodyText = "", disabledRules = null) {
+  const combined = `${rawUrl} ${normalizeForWaf(rawUrl)} ${normalizeForWaf(userAgent)} ${normalizeForWaf(bodyText)}`;
+  for (const rule of WAF_RULES) {
+    if (disabledRules?.has(rule.id)) continue;
+    if (rule.re.test(combined)) return { blocked: true, ruleId: rule.id };
+  }
+  return { blocked: false, ruleId: "" };
+}
+
+const BOT_UA_MARKERS = [
+  "python-requests", "aiohttp", "curl/", "wget/", "httpx", "scrapy",
+  "gptbot", "claudebot", "bytespider", "ccbot", "perplexitybot", "headlesschrome",
+];
+
+export function assessBotSignals(headers, httpVersion = "1.1", { trustProxyHeaders = false } = {}) {
+  const ua = String(headers["user-agent"] ?? "").toLowerCase();
+  const trustedJa4 = trustProxyHeaders ? String(headers["x-ja4-fingerprint"] ?? "").trim() : "";
+  const ja4 = trustedJa4 || (trustProxyHeaders ? (httpVersion.startsWith("2") ? "t13d_h2_proxy" : "t13d_h1_proxy") : "unverified_direct");
+  let tierOffset = 0;
+  const signals = [];
+  let asnClass = "unknown";
+
+  if (!ua) {
+    tierOffset += 2;
+    signals.push("missing_user_agent");
+  }
+  for (const m of BOT_UA_MARKERS) {
+    if (ua.includes(m)) {
+      tierOffset += 2;
+      signals.push(`automated_ua:${m}`);
+      break;
+    }
+  }
+  if (trustProxyHeaders) {
+    const rawAsn = String(headers["x-asn-type"] ?? "").toLowerCase();
+    if (rawAsn === "datacenter") {
+      asnClass = "datacenter";
+      tierOffset += 2;
+      signals.push("datacenter_asn");
+    } else if (rawAsn) {
+      asnClass = rawAsn;
+    }
+  }
+  if (!headers["accept-language"] && String(headers.accept ?? "").includes("text/html")) {
+    tierOffset += 1;
+    signals.push("html_without_accept_language");
+  }
+  return { ja4, asnClass, signals, tierOffset: Math.min(4, tierOffset) };
+}
+
+export function normalizeRequestPath(rawPathname) {
+  let decoded = String(rawPathname ?? "/");
+  decoded = decoded
+    .replace(/%2e/gi, ".")
+    .replace(/%2f/gi, "/")
+    .replace(/%5c/gi, "/")
+    .replace(/\\/g, "/");
+  if (decoded.includes("\0") || /%00/i.test(decoded)) {
+    return null;
+  }
+  const hadTrailingSlash = decoded.length > 1 && decoded.endsWith("/");
+  let clean = path.posix.normalize("/" + decoded);
+  if (!clean.startsWith("/")) clean = "/" + clean;
+  if (hadTrailingSlash && clean !== "/" && !clean.endsWith("/")) clean += "/";
+  return clean;
+}
+
+function sanitizeHostHeader(rawHost, fallbackHost) {
+  if (rawHost === undefined || rawHost === "") return fallbackHost.toLowerCase();
+  if (Array.isArray(rawHost)) return null;
+  const h = String(rawHost).trim();
+  if (!h || h.length > 255) return null;
+  if (!/^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9._-]+)(:\d{1,5})?$/.test(h)) return null;
+  return h.toLowerCase();
+}
+
+function isLoopbackAddress(addr) {
+  const a = String(addr ?? "").trim();
+  return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+}
+
+function clientIp(req, trustProxyHeaders) {
+  let raw = String(req.socket?.remoteAddress ?? "0.0.0.0").trim();
+  if (trustProxyHeaders && req.headers["x-forwarded-for"]) {
+    raw = String(req.headers["x-forwarded-for"]).split(",")[0].trim() || raw;
+  }
+  if (raw.startsWith("::ffff:")) raw = raw.slice(7);
+  return raw;
+}
+
+function clientIpPrefix(req, trustProxyHeaders) {
+  const raw = clientIp(req, trustProxyHeaders);
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(raw)) {
+    const parts = raw.split(".");
+    return `${parts[0]}.${parts[1]}.${parts[2]}.0/24`;
+  }
+  const v6 = raw.split(":").slice(0, 4).join(":");
+  return `${v6 || "local"}/64`;
+}
+
+export const PROOFPASS_VERSION = "0.1.0";
+
+function ipv4ToInt(ip) {
+  const m = String(ip ?? "").match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((n) => n > 255)) return null;
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+// IP access rule targets: a single IPv4/IPv6 address, an IPv4 CIDR (/8../32), or an ISO country code.
+export function parseAccessRuleTarget(raw) {
+  const t = String(raw ?? "").trim();
+  if (/^[A-Za-z]{2}$/.test(t)) return { kind: "country", value: t.toUpperCase(), label: t.toUpperCase() };
+  const cidr = t.match(/^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/);
+  if (cidr) {
+    const base = ipv4ToInt(cidr[1]);
+    const bits = Number(cidr[2]);
+    if (base === null || bits < 8 || bits > 32) return null;
+    const mask = bits === 32 ? 0xffffffff : (~((1 << (32 - bits)) - 1)) >>> 0;
+    const net = (base & mask) >>> 0;
+    const label = `${[net >>> 24, (net >>> 16) & 255, (net >>> 8) & 255, net & 255].join(".")}/${bits}`;
+    return { kind: "cidr", net, mask, label };
+  }
+  if (ipv4ToInt(t) !== null) return { kind: "ip", value: t, label: t };
+  if (/^[0-9a-fA-F:]{2,39}$/.test(t) && t.includes(":")) return { kind: "ip", value: t.toLowerCase(), label: t.toLowerCase() };
+  return null;
+}
+
+function accessRuleMatches(rule, ip, country) {
+  if (rule.kind === "country") return country === rule.value;
+  if (rule.kind === "ip") return ip.toLowerCase() === rule.value;
+  if (rule.kind === "cidr") {
+    const n = ipv4ToInt(ip);
+    return n !== null && ((n & rule.mask) >>> 0) === rule.net;
+  }
+  return false;
+}
+
+const GEO_COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "cloudfront-viewer-country", "x-country-code", "x-geo-country"];
+const GEO_LAT_HEADERS = ["x-vercel-ip-latitude", "cf-iplatitude", "cloudfront-viewer-latitude", "x-geo-latitude"];
+const GEO_LON_HEADERS = ["x-vercel-ip-longitude", "cf-iplongitude", "cloudfront-viewer-longitude", "x-geo-longitude"];
+const GEO_CITY_HEADERS = ["x-vercel-ip-city", "cf-ipcity", "cloudfront-viewer-city", "x-geo-city"];
+
+function firstHeader(headers, names) {
+  for (const n of names) {
+    const v = headers[n];
+    if (v !== undefined && v !== "") return String(Array.isArray(v) ? v[0] : v).trim();
+  }
+  return "";
+}
+
+// Visitor geography comes only from trusted edge headers (or an operator-supplied geoLookup);
+// untrusted direct traffic is labelled LAN (private/loopback) or ZZ (unknown).
+function resolveGeo(req, ip, trusted, geoLookup) {
+  let country = "";
+  let lat = NaN;
+  let lon = NaN;
+  let city = "";
+  if (trusted) {
+    country = firstHeader(req.headers, GEO_COUNTRY_HEADERS).toUpperCase();
+    lat = parseFloat(firstHeader(req.headers, GEO_LAT_HEADERS));
+    lon = parseFloat(firstHeader(req.headers, GEO_LON_HEADERS));
+    city = firstHeader(req.headers, GEO_CITY_HEADERS);
+    try {
+      city = decodeURIComponent(city);
+    } catch {}
+  }
+  if (!country && typeof geoLookup === "function") {
+    try {
+      const g = geoLookup(ip) ?? {};
+      country = String(g.country ?? "").toUpperCase();
+      if (Number.isFinite(g.lat)) lat = g.lat;
+      if (Number.isFinite(g.lon)) lon = g.lon;
+      if (g.city) city = String(g.city);
+    } catch {}
+  }
+  if (!/^([A-Z]{2})$/.test(country) || country === "XX") country = "";
+  if (!country) country = isPrivateAddress(ip) ? "LAN" : "ZZ";
+  if (!(Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lon) && Math.abs(lon) <= 180)) {
+    lat = NaN;
+    lon = NaN;
+  }
+  return { country, lat, lon, city: city.replace(/[^\p{L}\p{N} .,'()-]/gu, "").slice(0, 60) };
+}
+
+// "lat,lon[,label]" e.g. "50.11,8.68,Frankfurt"
+export function parseLocationString(raw) {
+  if (!raw) return null;
+  const [lat, lon, ...rest] = String(raw).split(",");
+  return sanitizeLocation({ lat: Number(lat), lon: Number(lon), label: rest.join(",").trim() });
+}
+
+function sanitizeLocation(loc) {
+  if (!loc || typeof loc !== "object") return null;
+  const lat = Number(loc.lat);
+  const lon = Number(loc.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon, label: String(loc.label ?? "").replace(/[^\p{L}\p{N} .,'()/-]/gu, "").slice(0, 60) };
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function parseCookiePair(cookieHeader, name) {
+  const hdr = String(cookieHeader ?? "");
+  for (const seg of hdr.split(";")) {
+    const t = seg.trim();
+    if (t.startsWith(name + "=")) return t.slice(name.length + 1);
+  }
+  return "";
+}
+
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "host",
+  "content-length",
+  "payment-signature",
+  "early-data",
+]);
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super("payload_too_large");
+    this.statusCode = 413;
+  }
+}
+
+async function readBodyLimited(req, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.byteLength;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
+  }
+  if (total === 0 && req.readableEnded) {
+    const preParsed = Object.getOwnPropertyDescriptor(req, "body")?.value;
+    if (preParsed !== undefined && preParsed !== null) {
+      const buf = Buffer.isBuffer(preParsed)
+        ? preParsed
+        : typeof preParsed === "string"
+          ? Buffer.from(preParsed, "utf8")
+          : Buffer.from(JSON.stringify(preParsed), "utf8");
+      if (buf.byteLength > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
+      return buf;
+    }
+  }
+  return Buffer.concat(chunks, total);
+}
+
+export function signAppSessionAssertion(secret, { sub, aud, nowSec = Math.floor(Date.now() / 1000), ttlSec = 600 }) {
+  if (typeof secret !== "string" || secret.length < 32) {
+    throw new Error("appSessionSecret (>= 32 chars) is required to sign app session assertions");
+  }
+  const raw = Buffer.from(
+    JSON.stringify({
+      sub: String(sub),
+      aud: String(aud).toLowerCase(),
+      iat: nowSec,
+      exp: nowSec + ttlSec,
+    }),
+  ).toString("base64url");
+  const sig = createHmac("sha256", secret).update("appsess|" + raw).digest("base64url");
+  return `${raw}.${sig}`;
+}
+
+function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOfferJson, minerUrl = "http://127.0.0.1:8402" }) {
+  const safeMinerBase = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(String(minerUrl))
+    ? String(minerUrl)
+    : "http://127.0.0.1:8402";
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="refresh" content="3" />
+  <title>High Traffic Waiting Room · ProofPass</title>
+  <style>
+    :root { --bg: #061711; --panel: #0b221a; --line: #173b2e; --ink: #f8fafc; --muted: #94a3b8; --cta: #22d68a; --cta-ink: #04150e; --blue: #3b82f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, sans-serif; }
+    .box { width: 100%; max-width: 450px; padding: 26px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(34,214,138,0.14); color: var(--cta); margin-bottom: 12px; }
+    h1 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.015em; }
+    p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+    .express { margin-top: 16px; padding: 14px; border-radius: 12px; background: rgba(59,130,246,0.09); border: 1px solid rgba(59,130,246,0.3); }
+    .express strong { display: block; font-size: 13px; color: #93c5fd; margin-bottom: 5px; }
+    input { width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 12.5px ui-monospace, Menlo, monospace; }
+    button { cursor: pointer; width: 100%; padding: 10px 14px; border-radius: 9px; border: none; background: var(--cta); color: var(--cta-ink); font: 700 13px inherit; margin-top: 8px; }
+    .status { margin-top: 8px; font: 11.5px ui-monospace, Menlo, monospace; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="box">
+    <span class="pill">Position #${Number(queuePosition) || 1} in FIFO Queue</span>
+    <h1>High traffic — holding your spot</h1>
+    <p>Origin capacity is busy (${Number(activeSlots)}/${Number(maxSlots)} slots). Your verified ticket refreshes automatically every 3 seconds—no harder browser puzzle needed.</p>
+    <div class="express">
+      <strong>⚡ Opt-In Hardware Pass (Express Lane)</strong>
+      <p style="margin:0;font-size:12.5px;">Running <code>node bin/proofpass.mjs miner</code> locally? Enter its pairing token once to authorize this HTTPS origin via Local Network Access and skip the queue.</p>
+      <input id="miner-pair-tok" type="password" placeholder="Miner pairing token (from terminal)" autocomplete="off" />
+      <button id="cut-line-btn" type="button">⚡ Pair &amp; Skip Queue (127.0.0.1:8402)</button>
+      <div id="cut-status" class="status"></div>
+    </div>
+  </main>
+  <script id="x402-express-req" type="application/json">${expressOfferJson}</script>
+  <script type="module">
+    const minerBase = ${JSON.stringify("__MINER_BASE__")}.replace("__MINER_BASE__", "${safeMinerBase}");
+    const btn = document.getElementById("cut-line-btn");
+    const inp = document.getElementById("miner-pair-tok");
+    const st = document.getElementById("cut-status");
+    const savedGrant = sessionStorage.getItem("x402_miner_grant") || "";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        let grant = sessionStorage.getItem("x402_miner_grant") || "";
+        if (!grant) {
+          const code = inp.value.trim();
+          if (!code) throw new Error("Enter the pairing token printed by node bin/proofpass.mjs miner");
+          st.textContent = "Requesting Local Network Access & pairing origin…";
+          const pairRes = await fetch(minerBase + "/pair", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pairingToken: code }),
+            targetAddressSpace: "loopback",
+          });
+          const pairData = await pairRes.json();
+          if (!pairRes.ok || !pairData.originToken) throw new Error(pairData.error || "Pairing rejected");
+          grant = pairData.originToken;
+          sessionStorage.setItem("x402_miner_grant", grant);
+        }
+        st.textContent = "Solving share-grade Express proof on paired local miner…";
+        const reqObj = JSON.parse(document.getElementById("x402-express-req").textContent);
+        const offer = reqObj.accepts.find((a) => a.scheme === "work" && a.extra && a.extra.lane === "express") || reqObj.accepts[0];
+        const solveRes = await fetch(minerBase + "/solve", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: "Bearer " + grant },
+          body: JSON.stringify({ offer }),
+          targetAddressSpace: "loopback",
+        });
+        const solved = await solveRes.json();
+        if (!solveRes.ok || !solved.solution) {
+          if (solveRes.status === 401 || solveRes.status === 403) sessionStorage.removeItem("x402_miner_grant");
+          throw new Error(solved.error || "Local miner solve failed");
+        }
+        const sig = btoa(JSON.stringify({ x402Version: 2, resource: reqObj.resource, accepted: offer, payload: { solution: solved.solution } }));
+        const paid = await fetch(location.href, { headers: { "PAYMENT-SIGNATURE": sig, accept: "text/html" }, credentials: "same-origin" });
+        if (paid.ok) {
+          document.open();
+          document.write(await paid.text());
+          document.close();
+          return;
+        }
+        throw new Error("Server returned HTTP " + paid.status);
+      } catch (err) {
+        st.textContent = err.message || String(err);
+        btn.disabled = false;
+      }
+    });
+    if (savedGrant) inp.placeholder = "Origin paired in this tab (click below)";
+  </script>
+</body>
+</html>`;
+}
+
+const DASHBOARD_HTML = readFileSync(path.join(embeddedDir, "dashboard.html"), "utf8");
+
+// Built-in origin served when no --origin / custom handler is configured (`proofpass demo`).
+// Rendered per request so it can show the path, admission lane and proof size the gate just used.
+// The E2E test relies on #unlocked-badge, #submit-form, #form-out, #call-api and #api-out (raw JSON).
+function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmount = "", sessionTtlSec = 600, version = "" } = {}) {
+  const e = (v) => escapeHtml(String(v ?? ""));
+  const amount = Number(baseAmount) || 0;
+  const amountText = amount ? amount.toLocaleString("en-US") : "a few thousand";
+  const laneText = { session: "your session", standard: "a fresh proof", express: "the express lane", trusted: "a trusted session", observe: "observe mode", adaptive: "the adaptive free tier", allowlisted: "an allow rule", bypass: "a bypass rule", crawler: "a verified crawler pass" }[lane] ?? (lane || "your session");
+  const ttlMin = Math.max(1, Math.round(Number(sessionTtlSec) / 60));
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Demo origin · ProofPass</title>
+  <style>
+    :root {
+      --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --bg: #fbfbfa; --panel: #fff; --panel-2: #f6f5f4; --line: #e8e6e3; --line-2: #d9d5d1;
+      --ink: #1c1917; --ink-2: #3f3a36; --muted: #74706b; --faint: #a29d97;
+      --ok: #0aac23; --ok-ink: #067a18; --ok-bg: #ecf9ee; --warn-ink: #8a5300; --warn-bg: #fff8e6; --bad-ink: #b42324; --bad-bg: #fdeeee;
+      --accent: #9a5f38; --focus: #2563eb; --shadow: 0 1px 2px rgba(28, 25, 23, .06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121110; --panel: #1a1917; --panel-2: #201e1c; --line: #2c2926; --line-2: #3a3632;
+        --ink: #f2efec; --ink-2: #d5d0cb; --muted: #a19b95; --faint: #75706a;
+        --ok: #22c55e; --ok-ink: #4ade80; --ok-bg: #13261a; --warn-ink: #f1c46b; --warn-bg: #2a2111; --bad-ink: #ff8a8a; --bad-bg: #2d1718;
+        --accent: #c98d5f; --focus: #6ea0ff; --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; }
+    code { font: 12.5px var(--mono); }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+    header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+    header .wrap { display: flex; align-items: center; gap: 12px; height: 58px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; }
+    .brand svg { width: 28px; height: 28px; border-radius: 7px; }
+    .chip { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 9px; }
+    .grow { flex: 1; }
+    .btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 600 13px var(--font); text-decoration: none; cursor: pointer; box-shadow: var(--shadow); white-space: nowrap; }
+    .btn:hover { background: var(--panel-2); }
+    .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+    .btn.primary:hover { opacity: .9; }
+    .btn:disabled { opacity: .55; cursor: progress; }
+    .btn svg, .i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 40px; align-items: start; padding: 56px 0 36px; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 650; padding: 4px 11px 4px 9px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); }
+    .pill.ok { color: var(--ok-ink); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+    h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.025em; margin: 18px 0 14px; font-weight: 700; text-wrap: balance; }
+    .lead { font-size: 16px; color: var(--ink-2); margin: 0 0 24px; max-width: 560px; }
+    .lead code { font-size: 14px; background: var(--panel-2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+    .card-head { padding: 16px 18px 0; }
+    .card-head h2, .card-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+    .card-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .card-body { padding: 14px 18px 18px; }
+    .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); font-size: 13px; }
+    .kv > div { padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+    .kv > div:nth-last-child(-n + 2) { border-bottom: 0; }
+    .kv .k { color: var(--muted); }
+    .tag { display: inline-block; font: 600 11.5px var(--mono); padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); margin: 0 4px 4px 0; }
+    .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .step { padding: 18px 20px 20px; position: relative; }
+    .step + .step { border-left: 1px solid var(--line); }
+    .step .n { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .step .n span { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; }
+    .step .n span svg { width: 12px; height: 12px; stroke-width: 2.6; }
+    .step b { display: block; margin: 10px 0 4px; font-size: 15px; }
+    .step p { margin: 0; color: var(--muted); font-size: 13px; }
+    .sec-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 44px 0 14px; }
+    .sec-head h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+    .sec-head p { margin: 4px 0 0; color: var(--muted); }
+    .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+    .grid3 .card { display: flex; flex-direction: column; }
+    .grid3 .card-body { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+    .field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+    .input { height: 36px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 14px var(--font); }
+    .result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-height: 24px; }
+    .status { font: 600 12px var(--mono); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); }
+    .status.ok { color: var(--ok-ink); background: var(--ok-bg); border-color: transparent; }
+    .status.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: transparent; }
+    .status.bad { color: var(--bad-ink); background: var(--bad-bg); border-color: transparent; }
+    pre.out { margin: 0; margin-top: auto; padding: 11px 12px; max-height: 190px; overflow: auto; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font: 11.5px/1.55 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
+    /* The widget draws into light DOM with inline light colors; match it to this page's theme. */
+    proofpass-verify > div { background: var(--panel-2) !important; border-color: var(--line-2) !important; color: var(--ink) !important; max-width: none !important; }
+    .probes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .probes .btn { height: 30px; font-size: 12.5px; padding: 0 10px; }
+    .plist { display: flex; flex-direction: column; margin-top: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .plist > div { display: flex; align-items: center; gap: 10px; padding: 8px 11px; font-size: 12.5px; border-top: 1px solid var(--line); background: var(--panel-2); min-width: 0; }
+    .plist > div:first-child { border-top: 0; }
+    .plist .txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .plist .q { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .plist .empty { color: var(--faint); justify-content: center; }
+    footer { margin-top: 56px; border-top: 1px solid var(--line); }
+    footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 22px 28px 40px; color: var(--muted); font-size: 13px; }
+    footer code { background: var(--panel-2); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; color: var(--ink-2); }
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 36px; }
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .step:nth-child(3) { border-left: 0; }
+      .step:nth-child(n + 3) { border-top: 1px solid var(--line); }
+      .grid3 { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .wrap { padding: 0 18px; }
+      h1 { font-size: 30px; }
+      .steps { grid-template-columns: minmax(0, 1fr); }
+      .step + .step { border-left: 0; border-top: 1px solid var(--line); }
+      header .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M14 11H36Q42 11 46 14L31 29L24 22L19 27L31 39L51 19C59 31 50 45 36 45H26L14 57Z"/></svg>
+        ProofPass
+      </a>
+      <span class="chip hide-sm">Demo origin</span>
+      <span class="grow"></span>
+      <a class="btn hide-sm" href="/__proofpass/logout" title="Clear the session cookie and go through the 402 again">
+        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Reset session
+      </a>
+      <a class="btn primary" href="/__proofpass/dashboard" target="_blank" rel="noopener">
+        Admin console<svg viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <span class="pill ok" id="unlocked-badge"><span class="dot"></span>200 OK · Unlocked by ProofPass</span>
+        <h1>You made it through the gate.</h1>
+        <p class="lead">Your request for <code>${e(pathname)}</code> reached this demo origin through ${e(laneText)}. Your browser paid for access with a small proof of work instead of a CAPTCHA, and no third-party scripts were loaded.</p>
+        <div class="actions">
+          <a class="btn primary" href="#try">Try the features</a>
+          <a class="btn" href="/__proofpass/logout">
+            <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>See the 402 again
+          </a>
+        </div>
+      </div>
+      <section class="card" aria-labelledby="saw-title">
+        <div class="card-head"><h2 id="saw-title">What the gate saw</h2><p>Passive signals only. These set how hard the proof is.</p></div>
+        <div class="card-body">
+          <div class="kv" id="saw">
+            <div class="k">Path</div><div><code>${e(pathname)}</code></div>
+            <div class="k">Admitted via</div><div>${e(laneText)}</div>
+            <div class="k">TLS fingerprint</div><div id="saw-ja4">…</div>
+            <div class="k">Network</div><div id="saw-asn">…</div>
+            <div class="k">Bot signals</div><div id="saw-signals">…</div>
+            <div class="k">Extra difficulty</div><div id="saw-tier">…</div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section class="card steps" aria-label="How this request got here">
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 1</div><b>402 Payment Required</b><p>The first response to your browser was a price instead of a puzzle.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 2</div><b>Proof solved</b><p id="step-proof" data-base="${e(amount)}">About ${e(amountText)} <code>${e(profile)}</code> hashes, run in WebAssembly.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 3</div><b>Session issued</b><p>An HttpOnly <code>x402_access</code> cookie covers about ${e(ttlMin)} minutes of browsing.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 4</div><b>Served by the origin</b><p>Rate limits and the WAF still checked this request on its way in.</p></div>
+    </section>
+
+    <div class="sec-head" id="try">
+      <div><h2>Try it</h2><p>Each of these makes real requests through the gate. Watch them arrive in the admin console.</p></div>
+    </div>
+    <div class="grid3">
+      <section class="card">
+        <div class="card-head"><h3>Form check</h3><p>Replaces image CAPTCHAs on signup and login. The widget solves a proof in the background and adds a one-time token to the form.</p></div>
+        <div class="card-body">
+          <form id="demo-form" style="display:flex;flex-direction:column;gap:12px;">
+            <label class="field">Email<input class="input" name="email" type="email" value="you@example.com" autocomplete="off" /></label>
+            <proofpass-verify id="pp-widget"></proofpass-verify>
+            <div class="actions"><button class="btn primary" type="submit" id="submit-form">Sign up</button><button class="btn" type="button" id="reset-form-token" hidden>Fresh token</button></div>
+          </form>
+          <div class="result" id="form-result">The server checks the token once and then rejects it.</div>
+          <pre class="out" id="form-out">Waiting for form submission…</pre>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Pay-per-call API</h3><p><code>POST /api/pay-per-call</code> costs one proof per request. <code>proofPassFetch()</code> reads the 402, solves it and retries.</p></div>
+        <div class="card-body">
+          <div><button class="btn primary" type="button" id="call-api">Send a paid request</button></div>
+          <div class="result" id="api-result">No API key and no account: the request pays for itself.</div>
+          <pre class="out" id="api-out">Click "Send a paid request" to pay for an API call with an HTTP 402 proof.</pre>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>WAF probe</h3><p>Attack payloads are inspected after admission, so every probe costs the attacker a proof first. These ride your session.</p></div>
+        <div class="card-body">
+          <div class="probes">
+            <button class="btn" type="button" data-probe="/search?q=1%27%20union%20select%20password%20from%20users--%20">SQL injection</button>
+            <button class="btn" type="button" data-probe="/login?next=javascript:alert(document.cookie)">XSS</button>
+            <button class="btn" type="button" data-probe="/download?file=../../etc/passwd">Path traversal</button>
+            <button class="btn" type="button" data-probe="/search?q=running%20shoes">Normal search</button>
+          </div>
+          <div class="plist" id="probe-list"><div class="empty">Pick a payload to send it</div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>ProofPass ${e(version)} · built-in demo origin</span>
+      <span class="grow"></span>
+      <span>Protect your own app: <code>node bin/proofpass.mjs run --origin http://127.0.0.1:3000</code></span>
+    </div>
+  </footer>
+
+  <script type="module" src="/__proofpass/widget.js"></script>
+  <script type="module">
+    import { proofPassFetch } from "/__proofpass/fetch.mjs";
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+    const status = (code) => el("span", "status " + (code >= 200 && code < 300 ? "ok" : code === 402 || code === 429 ? "warn" : "bad"), String(code));
+    const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+    // What the gate saw (same passive signals the gate scored this request with)
+    fetch("/__proofpass/bot-inspect", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        $("saw-ja4").replaceChildren(el("code", "", j.ja4 || "not available"));
+        $("saw-asn").textContent = { residential: "Residential / mobile", datacenter: "Datacenter", unknown: "Not reported (direct connection)" }[j.asnClass] || j.asnClass || "Unknown";
+        const sig = $("saw-signals");
+        sig.replaceChildren();
+        if (!j.signals || !j.signals.length) sig.textContent = "None";
+        else for (const s of j.signals) sig.append(el("span", "tag", s));
+        $("saw-tier").textContent = j.tierOffset ? "+" + j.tierOffset + " tier" + (j.tierOffset === 1 ? "" : "s") + " (harder proof)" : "None, base difficulty";
+        // Each tier doubles the work, up to 4x the base price.
+        const step = $("step-proof");
+        const base = Number(step.dataset.base) || 0;
+        if (base && j.tierOffset > 0) {
+          const code = step.querySelector("code");
+          step.replaceChildren(document.createTextNode("About " + fmt(base * 2 ** Math.min(2, j.tierOffset)) + " "), code, document.createTextNode(" hashes in WebAssembly: the " + fmt(base) + "-hash base price, raised by bot signals."));
+        }
+      })
+      .catch(() => { for (const id of ["saw-ja4", "saw-asn", "saw-signals", "saw-tier"]) $(id).textContent = "Unavailable"; });
+
+    // Form check
+    const freshTokenBtn = $("reset-form-token");
+    freshTokenBtn.addEventListener("click", async () => {
+      freshTokenBtn.disabled = true;
+      try {
+        await $("pp-widget").verify();
+        $("form-result").textContent = "Fresh one-time token ready — submit again.";
+      } catch {} finally {
+        freshTokenBtn.disabled = false;
+      }
+    });
+    $("demo-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const token = fd.get("x402_verify") || "";
+      const res = await fetch("/__proofpass/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const body = await res.json();
+      $("form-out").textContent = JSON.stringify(body, null, 2);
+      $("form-result").replaceChildren(status(res.status), document.createTextNode(body.success ? " Token accepted. Submit again to see replay rejection, or mint a fresh token." : " Rejected: " + (body.error || "unknown error")));
+      freshTokenBtn.hidden = false;
+    });
+
+    // Pay-per-call API
+    const btn = $("call-api");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      $("api-result").textContent = "Solving the 402 and retrying…";
+      $("api-out").textContent = "POST /api/pay-per-call";
+      try {
+        let meta;
+        const res = await proofPassFetch("/api/pay-per-call", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ prompt: "Hello from the ProofPass demo origin" }),
+        }, { onSettled: (m) => { meta = m; } });
+        const body = await res.json();
+        $("api-out").textContent = JSON.stringify({ status: res.status, payment: meta, response: body }, null, 2);
+        const parts = [status(res.status)];
+        if (meta) parts.push(document.createTextNode(" Paid " + (meta.scheme === "channel" ? "with a voucher" : fmt(meta.guesses) + " hashes") + " in " + fmt(meta.elapsedMs) + " ms" + (meta.lane ? " · " + meta.lane + " lane" : "")));
+        $("api-result").replaceChildren(...parts);
+      } catch (err) {
+        $("api-out").textContent = "Error: " + err.message;
+        $("api-result").textContent = "The request failed.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // WAF probe
+    const list = $("probe-list");
+    for (const b of document.querySelectorAll("[data-probe]")) {
+      b.addEventListener("click", async () => {
+        const url = b.dataset.probe;
+        b.disabled = true;
+        const row = el("div");
+        const txt = el("div", "txt");
+        const verdictEl = el("span", "", "Sending…");
+        const q = el("span", "q", decodeURIComponent(url));
+        q.title = q.textContent;
+        txt.append(verdictEl, q);
+        row.append(el("span", "status", "…"), txt);
+        list.querySelector(".empty")?.remove();
+        list.prepend(row);
+        while (list.children.length > 6) list.lastChild.remove();
+        try {
+          const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
+          let body = {};
+          try { body = await res.clone().json(); } catch {}
+          const verdict = res.status === 403 && body.rule ? "Blocked by " + body.rule : res.status === 402 ? "Session used up: reload to solve again" : res.ok ? "Passed to the origin" : (body.error || "HTTP " + res.status);
+          row.firstChild.replaceWith(status(res.status));
+          verdictEl.textContent = verdict;
+        } catch {
+          row.firstChild.replaceWith(status(0));
+          verdictEl.textContent = "Network error";
+        } finally {
+          b.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>`;
+}
+
+export function createProofPassHandler({
+  host = process.env.PROOFPASS_HOST ?? "127.0.0.1",
+  port = Number(process.env.PROOFPASS_PORT ?? 8788),
+  ownerId = "pop-local-01",
+  payTo = process.env.PROOFPASS_PAY_TO ?? "",
+  walletPath = process.env.PROOFPASS_WALLET_PATH ?? "",
+  adminToken = process.env.PROOFPASS_ADMIN_TOKEN ?? "",
+  allowRemoteAdmin = false,
+  publicStats = false,
+  publicDashboard = false,
+  trustProxyHeaders = process.env.PROOFPASS_TRUST_PROXY_HEADERS === "1",
+  verifyGoodBots = false,
+  ogMeta = null,
+  stratumUrl = process.env.PROOFPASS_STRATUM_URL ?? "",
+  profile = process.env.PROOFPASS_PROFILE ?? "quai/scrypt-v1",
+  baseAmount = BigInt(process.env.PROOFPASS_BASE_AMOUNT ?? "1024"),
+  expressBaseAmount = BigInt(process.env.PROOFPASS_EXPRESS_BASE_AMOUNT ?? "65536"),
+  channelBasePrice = BigInt(process.env.PROOFPASS_CHANNEL_PRICE_WEI ?? "1000000000000000"),
+  mode = process.env.PROOFPASS_MODE ?? "always",
+  surgePolicy = process.env.PROOFPASS_SURGE_POLICY ?? "queue",
+  enforcement = process.env.PROOFPASS_ENFORCEMENT ?? "enforce",
+  originUrl = process.env.PROOFPASS_ORIGIN_URL ?? "",
+  originSocket = "",
+  logDir = "",
+  fleetPolicy = null,
+  wafEnabled = true,
+  maxOriginConcurrent = 256,
+  expressReserveSlots = undefined,
+  trustedReserveSlots = undefined,
+  maxConcurrentVerifications = 32,
+  maxBodyBytes = 1024 * 1024,
+  epochSec = 15,
+  targetExpressPerEpoch = 32,
+  passThroughLimit = 25,
+  sessionTtlSec = 600,
+  maxGrantTtlSec = 1800,
+  maxNavigationsPerGrant = 32,
+  maxReqPerMin = 240,
+  queueTicketTtlSec = 120,
+  queueAbandonMs = 10_000,
+  localMinerUrl = "http://127.0.0.1:8402",
+  appSessionCookie = "",
+  appSessionSecret = process.env.PROOFPASS_APP_SESSION_SECRET ?? "",
+  interactiveApiPrefixes = [],
+  meteredApiPrefixes = ["/api/"],
+  expressOnlyApi = false,
+  fastLaneSecret = randomBytes(32),
+  cookieSecret: providedCookieSecret = null,
+  offerSecret: providedOfferSecret = null,
+  formTokenSecret: providedFormTokenSecret = null,
+  queueSecret: providedQueueSecret = null,
+  extraNonce1: providedExtraNonce1 = "",
+  bypassPrefixes = [],
+  nowFn = () => Date.now(),
+  customOriginHandler = null,
+  customWorkVerifier = null,
+  publicLogs = false,
+  geoLookup = null,
+  location = parseLocationString(process.env.PROOFPASS_LOCATION),
+  syntheticTrafficToken = "",
+  demoTraffic = false,
+  logSize = 2000,
+} = {}) {
+  if (appSessionCookie && (typeof appSessionSecret !== "string" || appSessionSecret.length < 32)) {
+    throw new Error("proofpass: appSessionSecret (>= 32 chars) is required when appSessionCookie is configured");
+  }
+
+  if (originSocket) {
+    validateOriginSocket(originSocket);
+    if (originUrl || customOriginHandler) throw new Error("Choose either an origin URL, an origin socket, or a custom origin handler");
+  }
+  let originBase = null;
+  if (originUrl) {
+    originBase = new URL(originUrl);
+    if (originBase.protocol !== "http:" && originBase.protocol !== "https:") {
+      throw new Error(`Unsupported originUrl protocol: ${originBase.protocol}`);
+    }
+  }
+
+  // Three separate non-starving capacity pools: shared standard, dedicated express, and dedicated trusted (app-session + pre-surge)
+  const resolvedTrustedReserve =
+    trustedReserveSlots !== undefined
+      ? Math.max(0, Math.min(maxOriginConcurrent - 1, Number(trustedReserveSlots)))
+      : maxOriginConcurrent >= 6
+        ? Math.max(1, Math.floor(maxOriginConcurrent * 0.15))
+        : 0;
+  const maxRemainingForExpress = Math.max(0, maxOriginConcurrent - 1 - resolvedTrustedReserve);
+  const resolvedExpressReserve =
+    expressReserveSlots !== undefined
+      ? Math.max(0, Math.min(maxRemainingForExpress, Number(expressReserveSlots)))
+      : maxOriginConcurrent >= 4
+        ? Math.min(maxRemainingForExpress, Math.max(1, Math.floor(maxOriginConcurrent * 0.25)))
+        : 0;
+  const standardSlotLimit = Math.max(1, maxOriginConcurrent - resolvedExpressReserve - resolvedTrustedReserve);
+
+  const interstitialTpl = readFileSync(path.join(embeddedDir, "interstitial.html"), "utf8");
+  const fetchHelperJs = readFileSync(path.join(embeddedDir, "proofpass-fetch.mjs"), "utf8");
+  const widgetJs = readFileSync(path.join(embeddedDir, "widget.js"), "utf8");
+
+  const ogTagsHtml = ogMeta
+    ? [
+        ogMeta.title ? `<meta property="og:title" content="${escapeHtml(ogMeta.title)}" />` : "",
+        ogMeta.description ? `<meta property="og:description" content="${escapeHtml(ogMeta.description)}" />` : "",
+        ogMeta.image ? `<meta property="og:image" content="${escapeHtml(ogMeta.image)}" />` : "",
+      ]
+        .filter(Boolean)
+        .join("")
+    : "";
+
+  const wallet = ensurePayToWallet(payTo, { walletPath });
+  const resolvedPayTo = wallet.address;
+  const resolvedAdminToken = String(adminToken ?? "").trim() || randomBytes(24).toString("hex");
+  const cookieSecret = providedCookieSecret ? Buffer.from(providedCookieSecret) : randomBytes(32);
+  const offerSecret = providedOfferSecret ? Buffer.from(providedOfferSecret) : randomBytes(32);
+  const formTokenSecret = providedFormTokenSecret ? Buffer.from(providedFormTokenSecret) : randomBytes(32);
+  const queueSecret = providedQueueSecret ? Buffer.from(providedQueueSecret) : randomBytes(32);
+  const policyVersion = 1;
+  let extraNonce1 =
+    typeof providedExtraNonce1 === "string" && /^[0-9a-fA-F]{8}$/.test(providedExtraNonce1)
+      ? providedExtraNonce1.toLowerCase()
+      : randomBytes(4).toString("hex");
+  let storeGeneration = 1;
+  let activeEnforcement = enforcement;
+  let activeMode = mode === "adaptive" ? "adaptive" : "always";
+  let activeWafEnabled = Boolean(wafEnabled);
+  let activeMaxReqPerMin = maxReqPerMin;
+  let nodeLocation = sanitizeLocation(location);
+  const disabledWafRules = new Set();
+  const accessRules = [];
+  let nextAccessRuleId = 1;
+  const activeBypasses = [...bypassPrefixes];
+  const durableLogs = logDir ? createDurableLogs(logDir) : null;
+  const telemetry = createTelemetry({ nowFn, logSize, onLog: durableLogs?.append });
+  const fleet = fleetPolicy ? createFleetPolicy(fleetPolicy, prepareFleetPolicy) : null;
+  const reqStore = new AsyncLocalStorage();
+  const currentCtx = () => reqStore.getStore();
+  const setLane = (lane) => {
+    const c = currentCtx();
+    if (c) c.lane = lane;
+  };
+  const syntheticTokenBuf = syntheticTrafficToken ? Buffer.from(String(syntheticTrafficToken)) : null;
+  // Loopback clients presenting the synthetic-traffic token (the demo traffic generator) may
+  // supply X-Forwarded-For and geo headers for themselves; nobody else gains header trust.
+  function isSyntheticRequest(req) {
+    if (req.__ppSynthetic !== undefined) return req.__ppSynthetic;
+    let ok = false;
+    if (syntheticTokenBuf && isLoopbackAddress(req.socket?.remoteAddress)) {
+      const got = Buffer.from(String(req.headers["x-proofpass-synthetic"] ?? ""));
+      ok = got.length === syntheticTokenBuf.length && timingSafeEqual(got, syntheticTokenBuf);
+    }
+    req.__ppSynthetic = ok;
+    return ok;
+  }
+  const trustFor = (req) => trustProxyHeaders || isSyntheticRequest(req);
+
+  const activeJobs = new Map();
+  const spentFingerprints = new Map();
+  const spentFormTokens = new Map();
+  const channelReserved = new Map();
+  const grantBuckets = new Map();
+  const prefixBuckets = new Map();
+  const noWasmBuckets = new Map();
+  const rdnsBotCache = new Map();
+  const recentEvents = [];
+
+  let currentJob = null;
+  let currentJobRotatedMs = 0;
+  let liveStratumTemplate = null;
+  let liveStratumAmount = 0n;
+  let liveStratumTarget = 0n;
+  let stratumSubmitId = 1000;
+  const pendingStratumSubmits = new Set();
+
+  // Separate non-starving slot pools
+  let sharedSlotsUsed = 0;
+  let expressDedicatedUsed = 0;
+  let trustedDedicatedUsed = 0;
+  const totalActiveSlots = () => sharedSlotsUsed + expressDedicatedUsed + trustedDedicatedUsed;
+
+  let activeVerifications = 0;
+  let surgeStartedAtSec = 0;
+  let nextQueueSeq = 1;
+  let servingQueueSeq = 1;
+  const activeQueueWaiters = new Map(); // seq -> { jti, lastSeenMs, expSec }
+  const consumedQueueJtis = new Map(); // jti -> expSec + 60
+
+  let activeEpoch = 0;
+  let expressTier = 0;
+  let epochExpressSettled = 0;
+  let epochStandardArrivals = 0;
+  const maxExpressTier = 8;
+  const maxStandardSubnetTier = 2;
+
+  const stats = {
+    ownerId,
+    mode,
+    surgePolicy,
+    profile,
+    baseAmount: Number(baseAmount),
+    expressBaseAmount: Number(expressBaseAmount),
+    payTo: resolvedPayTo,
+    autoGeneratedWallet: wallet.autoGenerated,
+    challengesIssued: 0,
+    proofsSettled: 0,
+    expressSettled: 0,
+    replaysBlocked: 0,
+    cookiePasses: 0,
+    trustedSessionPasses: 0,
+    formsVerified: 0,
+    wafBlocked: 0,
+    rateLimited: 0,
+    waitingRoomQueued: 0,
+    expressQueueBypasses: 0,
+    observeWouldChallenge: 0,
+    sharesQueued: 0,
+    sharesAccepted: 0,
+    hashesSettled: 0,
+    vouchersSettled: 0,
+    accessRuleBlocks: 0,
+  };
+
+  function logEvent(method, pathname, action, detail = "") {
+    recentEvents.unshift({
+      time: new Date(nowFn()).toISOString().slice(11, 19),
+      method: String(method ?? "GET").slice(0, 12),
+      path: String(pathname ?? "/").slice(0, 160),
+      action: String(action ?? "").slice(0, 40),
+      detail: String(detail ?? "").slice(0, 160),
+    });
+    if (recentEvents.length > 25) recentEvents.length = 25;
+    telemetry.tag(currentCtx(), action, detail);
+  }
+
+  // Live Quai StratumX TCP client
+  let stratumSocket = null;
+  if (stratumUrl) {
+    const cleanAddr = stratumUrl.replace(/^tcp:\/\//, "");
+    const idx = cleanAddr.lastIndexOf(":");
+    const sHost = idx > 0 ? cleanAddr.slice(0, idx) : cleanAddr;
+    const sPort = idx > 0 ? Number(cleanAddr.slice(idx + 1)) : 3334;
+    stratumSocket = net.createConnection({ host: sHost, port: sPort });
+    let stratumBuf = "";
+    stratumSocket.on("connect", () => {
+      stratumSocket.write(`{"id":1,"method":"mining.subscribe","params":["proofpass/1.0"]}\n`);
+      stratumSocket.write(`{"id":2,"method":"mining.authorize","params":["${resolvedPayTo}","frequency=5"]}\n`);
+    });
+    stratumSocket.on("data", (chunk) => {
+      stratumBuf += chunk.toString("utf8");
+      let nl;
+      while ((nl = stratumBuf.indexOf("\n")) !== -1) {
+        const line = stratumBuf.slice(0, nl).trim();
+        stratumBuf = stratumBuf.slice(nl + 1);
+        if (!line) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.id === 1 && Array.isArray(msg.result) && typeof msg.result[1] === "string" && /^[0-9a-fA-F]{8}$/.test(msg.result[1])) {
+            extraNonce1 = msg.result[1].toLowerCase();
+            currentJob = null;
+          } else if (pendingStratumSubmits.has(msg.id)) {
+            pendingStratumSubmits.delete(msg.id);
+            if (msg.result === true) stats.sharesAccepted++;
+          } else if (msg.method === "mining.set_difficulty" && Array.isArray(msg.params)) {
+            const diff = Number(msg.params[0]);
+            if (Number.isFinite(diff) && diff > 0) {
+              const estHashes = BigInt(Math.max(1, Math.round(diff * 65536)));
+              liveStratumAmount = estHashes;
+              liveStratumTarget = MAX_TARGET_256 / estHashes;
+            }
+          } else if (msg.method === "mining.set_target" && Array.isArray(msg.params) && typeof msg.params[0] === "string") {
+            const cleanHex = msg.params[0].replace(/^0x/i, "");
+            if (/^[0-9a-fA-F]{1,64}$/.test(cleanHex)) {
+              const tgt = BigInt("0x" + cleanHex);
+              if (tgt > 0n) {
+                liveStratumTarget = tgt;
+                liveStratumAmount = MAX_TARGET_256 / tgt;
+              }
+            }
+          } else if (msg.method === "mining.notify" && Array.isArray(msg.params) && msg.params.length >= 8) {
+            const [nativeJobId, prevHash, cb1, cb2, branches, ver, bits, ntime] = msg.params;
+            if (typeof nativeJobId === "string" && typeof prevHash === "string" && prevHash.length === 64) {
+              liveStratumTemplate = {
+                nativeJobId,
+                previousBlockHash: prevHash.toLowerCase(),
+                coinbase1: String(cb1).toLowerCase(),
+                coinbase2: String(cb2).toLowerCase(),
+                merkleBranches: Array.isArray(branches) ? branches.map((b) => String(b).toLowerCase()) : [],
+                version: String(ver).toLowerCase(),
+                bits: String(bits).toLowerCase(),
+                time: String(ntime).toLowerCase(),
+              };
+              currentJob = null;
+            }
+          }
+        } catch {}
+      }
+    });
+    stratumSocket.on("error", () => {});
+  }
+
+  function submitUpstreamShareIfQualifying(job, sol, score) {
+    if (!stratumSocket || stratumSocket.destroyed || !job?.nativeJobId) return false;
+    const threshold = liveStratumTarget > 0n ? liveStratumTarget : MAX_TARGET_256 / expressBaseAmount;
+    if (score > threshold) return false;
+    const reqId = ++stratumSubmitId;
+    pendingStratumSubmits.add(reqId);
+    if (pendingStratumSubmits.size > 1024) {
+      const first = pendingStratumSubmits.values().next().value;
+      pendingStratumSubmits.delete(first);
+    }
+    stats.sharesQueued++;
+    const payload = JSON.stringify({
+      id: reqId,
+      method: "mining.submit",
+      params: [
+        resolvedPayTo,
+        job.nativeJobId,
+        sol.extraNonce2.replace(/^0x/i, ""),
+        sol.time.replace(/^0x/i, ""),
+        sol.nonce.replace(/^0x/i, ""),
+      ],
+    });
+    try {
+      stratumSocket.write(payload + "\n");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function advanceEpoch(epoch) {
+    if (activeEpoch === 0) {
+      activeEpoch = epoch;
+      return;
+    }
+    if (epoch <= activeEpoch) return;
+    if (epochExpressSettled > targetExpressPerEpoch) {
+      expressTier = Math.min(maxExpressTier, expressTier + 1);
+    } else if (expressTier > 0) {
+      const delta = epoch - activeEpoch;
+      expressTier = Math.max(0, expressTier - Number(delta));
+    }
+    epochExpressSettled = 0;
+    epochStandardArrivals = 0;
+    activeEpoch = epoch;
+  }
+
+  function currentExpressTier(nowSec) {
+    advanceEpoch(Math.floor(nowSec / epochSec));
+    return expressTier;
+  }
+
+  function standardAmountForSubnetTier(subnetTier) {
+    const clamped = Math.max(0, Math.min(maxStandardSubnetTier, subnetTier));
+    return (baseAmount << BigInt(clamped)).toString();
+  }
+
+  function expressWorkAmountForTier(tier) {
+    const clamped = Math.max(0, Math.min(maxExpressTier, tier));
+    const floor = liveStratumAmount > expressBaseAmount ? liveStratumAmount : expressBaseAmount;
+    return (floor << BigInt(clamped)).toString();
+  }
+
+  function channelAmountForTier(tier) {
+    const clamped = Math.max(0, Math.min(maxExpressTier, tier));
+    return (channelBasePrice << BigInt(clamped)).toString();
+  }
+
+  function checkPrefixRate(req, nowSec) {
+    const pfx = clientIpPrefix(req, trustFor(req));
+    if (prefixBuckets.size > 4096) {
+      for (const [k, v] of prefixBuckets) {
+        if (nowSec - v.windowStart >= 60) prefixBuckets.delete(k);
+      }
+    }
+    let b = prefixBuckets.get(pfx);
+    if (!b || nowSec - b.windowStart >= 60) {
+      b = { count: 1, unpaidCount: 0, windowStart: nowSec };
+    } else {
+      b.count++;
+    }
+    prefixBuckets.set(pfx, b);
+    const subnetTier = b.unpaidCount > 120 ? 2 : b.unpaidCount > 30 ? 1 : 0;
+    return { bucket: b, overLimit: b.unpaidCount >= activeMaxReqPerMin, count: b.count, subnetTier };
+  }
+
+  function classifyRoute(pathname) {
+    const isStaticBypass =
+      pathname === "/favicon.ico" ||
+      pathname === "/robots.txt" ||
+      activeBypasses.some((p) => (p.startsWith("=") ? pathname === p.slice(1) : pathname.startsWith(p)));
+    if (isStaticBypass) return "public_static";
+    if (interactiveApiPrefixes.some((p) => pathname.startsWith(p))) return "interactive_app";
+    if (meteredApiPrefixes.some((p) => pathname.startsWith(p) || pathname.includes(p))) return "metered_api";
+    return "interactive_app";
+  }
+
+  async function isVerifiedSearchCrawler(req) {
+    if (!verifyGoodBots) return false;
+    const ua = String(req.headers["user-agent"] ?? "").toLowerCase();
+    if (!ua.includes("googlebot") && !ua.includes("bingbot") && !ua.includes("applebot")) return false;
+    const ip = clientIp(req, trustFor(req));
+    const nowSec = Math.floor(nowFn() / 1000);
+    const cached = rdnsBotCache.get(ip);
+    if (cached && cached.exp > nowSec) return cached.ok;
+    let ok = false;
+    try {
+      const hostnames = await dns.reverse(ip);
+      const ptr = String(hostnames[0] ?? "").toLowerCase().replace(/\.$/, "");
+      if (ptr.endsWith(".googlebot.com") || ptr.endsWith(".google.com") || ptr.endsWith(".search.msn.com") || ptr.endsWith(".applebot.apple.com")) {
+        const addrs = await dns.lookup(ptr, { all: true });
+        ok = addrs.some((a) => a.address === ip);
+      }
+    } catch {}
+    rdnsBotCache.set(ip, { ok, exp: nowSec + 600 });
+    return ok;
+  }
+
+  // Cryptographically verified app-session or trusted upstream assertion (never trusts mere cookie presence!)
+  function verifyAppSession(req, safeHost, nowSec) {
+    if (!appSessionSecret || appSessionSecret.length < 32) return null;
+    let rawToken = "";
+    if (appSessionCookie) {
+      rawToken = parseCookiePair(req.headers.cookie, appSessionCookie);
+    }
+    if (!rawToken && trustProxyHeaders && req.headers["x-proofpass-verified-session"]) {
+      rawToken = String(req.headers["x-proofpass-verified-session"]).trim();
+    }
+    if (!rawToken) return null;
+    const [raw, sig] = rawToken.split(".");
+    if (!raw || !sig) return null;
+    const expected = createHmac("sha256", appSessionSecret).update("appsess|" + raw).digest("base64url");
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      return null;
+    }
+    try {
+      const claims = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+      if (
+        typeof claims?.sub !== "string" ||
+        claims.sub.length === 0 ||
+        String(claims?.aud ?? "").toLowerCase() !== safeHost ||
+        !Number.isInteger(claims?.exp) ||
+        claims.exp <= nowSec
+      ) {
+        return null;
+      }
+      return claims;
+    } catch {
+      return null;
+    }
+  }
+
+  function verifyAdminBearer(req) {
+    if (!allowRemoteAdmin && !isLoopbackAddress(req.socket?.remoteAddress)) {
+      return { ok: false, status: 403, error: "admin_loopback_only" };
+    }
+    const authHdr = String(req.headers.authorization ?? "");
+    const headerToken = authHdr.toLowerCase().startsWith("bearer ")
+      ? authHdr.slice(7).trim()
+      : String(req.headers["x-proofpass-admin-token"] ?? "").trim();
+    const expBuf = Buffer.from(resolvedAdminToken);
+    const gotBuf = Buffer.from(headerToken);
+    if (gotBuf.length !== expBuf.length || !timingSafeEqual(gotBuf, expBuf)) {
+      return { ok: false, status: 401, error: "admin_unauthorized" };
+    }
+    return { ok: true, status: 200, error: "" };
+  }
+
+  function simulateStateLoss() {
+    storeGeneration++;
+    extraNonce1 = randomBytes(4).toString("hex");
+    currentJob = null;
+    activeJobs.clear();
+    spentFingerprints.clear();
+    return storeGeneration;
+  }
+
+  function getJob() {
+    const nowMs = nowFn();
+    const nowSec = Math.floor(nowMs / 1000);
+    if (currentJob && nowMs - currentJobRotatedMs < 5000 && currentJob.refreshAfter > nowSec + 2) {
+      return currentJob;
+    }
+    for (const [k, j] of activeJobs) if (j.expiresAt <= nowSec) activeJobs.delete(k);
+    const id = `${ownerId}:g${storeGeneration}:${nowSec}:${randomBytes(3).toString("hex")}`;
+    const addrHex = resolvedPayTo.replace(/^0x/i, "");
+    const work = liveStratumTemplate
+      ? {
+          extraNonce1,
+          extraNonce2Size: 4,
+          previousBlockHash: liveStratumTemplate.previousBlockHash,
+          coinbase1: liveStratumTemplate.coinbase1,
+          coinbase2: liveStratumTemplate.coinbase2,
+          merkleBranches: liveStratumTemplate.merkleBranches,
+          version: liveStratumTemplate.version,
+          bits: liveStratumTemplate.bits,
+          time: liveStratumTemplate.time,
+        }
+      : {
+          extraNonce1,
+          extraNonce2Size: 4,
+          previousBlockHash: "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+          coinbase1: "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff08",
+          coinbase2: `ffffffff0100f2052a010000001976a914${addrHex}88ac00000000`,
+          merkleBranches: [],
+          version: "20000000",
+          bits: "1d00ffff",
+          time: (nowSec >>> 0).toString(16).padStart(8, "0"),
+        };
+
+    currentJob = {
+      id,
+      ...(liveStratumTemplate?.nativeJobId ? { nativeJobId: liveStratumTemplate.nativeJobId } : {}),
+      expiresAt: nowSec + 20,
+      refreshAfter: nowSec + 12,
+      work,
+    };
+    currentJobRotatedMs = nowMs;
+    activeJobs.set(id, currentJob);
+    return currentJob;
+  }
+
+  function signOfferToken({ lane, scheme, routeKey, method, epoch, amount, jobId, expiresAt }) {
+    const msg = `${ownerId}|${storeGeneration}|${policyVersion}|${lane}|${scheme}|${routeKey}|${method}|${epoch}|${amount}|${jobId}|${expiresAt}`;
+    return createHmac("sha256", offerSecret).update(msg).digest("base64url");
+  }
+
+  function verifyOfferToken(token, fields) {
+    const tok = String(token ?? "");
+    const exp = signOfferToken(fields);
+    if (tok.length !== exp.length) return false;
+    return timingSafeEqual(Buffer.from(tok), Buffer.from(exp));
+  }
+
+  function secureAttribute(req) {
+    const forwarded = String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim().toLowerCase();
+    return req.socket?.encrypted || (trustProxyHeaders && forwarded === "https") ? "; Secure" : "";
+  }
+
+  function encodeCookie(req, claims, nowSec) {
+    const raw = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const sig = createHmac("sha256", cookieSecret).update(raw).digest("base64url");
+    const maxAge = Math.max(0, claims.exp - nowSec);
+    return `x402_access=${raw}.${sig}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureAttribute(req)}`;
+  }
+
+  function issueGrantCookie(req, safeHost, proofFp, lane = "standard", customNavQuota = maxNavigationsPerGrant) {
+    const nowSec = Math.floor(nowFn() / 1000);
+    const gid = createHmac("sha256", cookieSecret).update(`grant|${safeHost}|${proofFp}`).digest("hex").slice(0, 16);
+    const claims = {
+      aud: safeHost,
+      iat: nowSec,
+      g0: nowSec,
+      exp: nowSec + Math.min(sessionTtlSec, maxGrantTtlSec),
+      gexp: nowSec + maxGrantTtlSec,
+      gid,
+      lane,
+      navCap: customNavQuota,
+      seq: 0,
+      fp: String(proofFp).slice(0, 18),
+      ua: sha256(String(req.headers["user-agent"] ?? "")).toString("hex").slice(0, 12),
+    };
+    return encodeCookie(req, claims, nowSec);
+  }
+
+  function renewGrantCookie(req, prevClaims) {
+    const nowSec = Math.floor(nowFn() / 1000);
+    const nextExp = Math.min(nowSec + sessionTtlSec, prevClaims.gexp ?? nowSec + sessionTtlSec);
+    if (nextExp <= prevClaims.exp) return null;
+    return encodeCookie(req, { ...prevClaims, iat: nowSec, exp: nextExp, seq: (prevClaims.seq ?? 0) + 1 }, nowSec);
+  }
+
+  function checkCookie(req, safeHost) {
+    const token = parseCookiePair(req.headers.cookie, "x402_access");
+    if (!token) return { valid: false, refresh: false, overQuota: false, claims: null };
+    const [raw, sig] = token.split(".");
+    if (!raw || !sig) return { valid: false, refresh: false, overQuota: false, claims: null };
+    const expected = createHmac("sha256", cookieSecret).update(raw).digest("base64url");
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      return { valid: false, refresh: false, overQuota: false, claims: null };
+    }
+    let claims;
+    try {
+      claims = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    } catch {
+      return { valid: false, refresh: false, overQuota: false, claims: null };
+    }
+    const nowSec = Math.floor(nowFn() / 1000);
+    const ua = sha256(String(req.headers["user-agent"] ?? "")).toString("hex").slice(0, 12);
+    if (
+      !claims?.gid ||
+      claims.exp <= nowSec ||
+      (claims.gexp && claims.gexp <= nowSec) ||
+      String(claims.aud ?? "").toLowerCase() !== safeHost ||
+      claims.ua !== ua
+    ) {
+      return { valid: false, refresh: false, overQuota: false, claims: null };
+    }
+    if (grantBuckets.size > 4096) {
+      for (const [k, v] of grantBuckets) if (nowSec - v.windowStart >= 600) grantBuckets.delete(k);
+    }
+    const isHtmlNav = req.method === "GET" && String(req.headers.accept ?? "").includes("text/html");
+    let b = grantBuckets.get(claims.gid);
+    if (!b || nowSec - b.windowStart >= 60) {
+      b = { count: 1, windowStart: nowSec, totalCount: (b?.totalCount ?? 0) + 1, navCount: (b?.navCount ?? 0) + (isHtmlNav ? 1 : 0) };
+    } else {
+      b.count++;
+      b.totalCount++;
+      if (isHtmlNav) b.navCount++;
+    }
+    grantBuckets.set(claims.gid, b);
+    const navCap = claims.navCap ?? maxNavigationsPerGrant;
+    if (b.count > activeMaxReqPerMin || b.navCount > navCap || b.totalCount > activeMaxReqPerMin * 20) {
+      return { valid: false, refresh: false, overQuota: true, claims };
+    }
+    const lifetime = claims.exp - claims.iat;
+    const rem = claims.exp - nowSec;
+    const canExtend = !claims.gexp || claims.exp < claims.gexp;
+    return { valid: true, refresh: canExtend && lifetime > 0 && rem <= lifetime / 5, overQuota: false, claims };
+  }
+
+  // Self-healing, server-expiring, one-time FIFO Waiting Room Queue
+  function pruneQueueState(nowMs) {
+    const nowSec = Math.floor(nowMs / 1000);
+    for (const [jti, exp] of consumedQueueJtis) {
+      if (exp <= nowSec) consumedQueueJtis.delete(jti);
+    }
+    for (const [seq, waiter] of activeQueueWaiters) {
+      if (
+        waiter.expSec <= nowSec ||
+        nowMs - waiter.lastSeenMs > queueAbandonMs ||
+        consumedQueueJtis.has(waiter.jti)
+      ) {
+        activeQueueWaiters.delete(seq);
+      }
+    }
+    while (servingQueueSeq < nextQueueSeq && !activeQueueWaiters.has(servingQueueSeq)) {
+      servingQueueSeq++;
+    }
+    if (activeQueueWaiters.size === 0 && sharedSlotsUsed === 0) {
+      surgeStartedAtSec = 0;
+    }
+  }
+
+  function signQueueTicketClaims(claims) {
+    const raw = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const sig = createHmac("sha256", queueSecret).update(raw).digest("base64url");
+    return `${raw}.${sig}`;
+  }
+
+  function readValidQueueTicket(req, safeHost, nowMs) {
+    const nowSec = Math.floor(nowMs / 1000);
+    const tok = parseCookiePair(req.headers.cookie, "x402_queue");
+    if (!tok) return null;
+    const [raw, sig] = tok.split(".");
+    if (!raw || !sig) return null;
+    const expSig = createHmac("sha256", queueSecret).update(raw).digest("base64url");
+    if (sig.length !== expSig.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expSig))) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    } catch {
+      return null;
+    }
+    if (
+      parsed?.aud !== safeHost ||
+      typeof parsed?.jti !== "string" ||
+      parsed.jti.length < 8 ||
+      !Number.isInteger(parsed?.seq) ||
+      parsed.seq <= 0 ||
+      !Number.isInteger(parsed?.iat) ||
+      !Number.isInteger(parsed?.exp) ||
+      parsed.iat > nowSec + 5 ||
+      parsed.exp <= nowSec ||
+      consumedQueueJtis.has(parsed.jti)
+    ) {
+      return null;
+    }
+    const live = activeQueueWaiters.get(parsed.seq);
+    if (!live || live.jti !== parsed.jti) return null;
+    live.lastSeenMs = nowMs;
+    return parsed;
+  }
+
+  function issueOrRefreshQueueTicket(req, safeHost, nowMs) {
+    pruneQueueState(nowMs);
+    const nowSec = Math.floor(nowMs / 1000);
+    if (surgeStartedAtSec === 0) surgeStartedAtSec = nowSec;
+    let ticket = readValidQueueTicket(req, safeHost, nowMs);
+    let setCookieHeader = "";
+    if (!ticket) {
+      if (activeQueueWaiters.size >= 8192) {
+        return { queuePosition: null, setCookieHeader: "" };
+      }
+      const seq = nextQueueSeq++;
+      const jti = randomBytes(8).toString("hex");
+      const exp = nowSec + queueTicketTtlSec;
+      ticket = { jti, seq, iat: nowSec, exp, aud: safeHost };
+      activeQueueWaiters.set(seq, { jti, lastSeenMs: nowMs, expSec: exp });
+      setCookieHeader = `x402_queue=${signQueueTicketClaims(ticket)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${queueTicketTtlSec}${secureAttribute(req)}`;
+      pruneQueueState(nowMs);
+    }
+    let position = 1;
+    for (const seq of activeQueueWaiters.keys()) {
+      if (seq < ticket.seq) position++;
+    }
+    return { ticket, queuePosition: position, setCookieHeader };
+  }
+
+  // Atomic slot acquisition BEFORE settlement/forwarding across 3 separate non-starving pools:
+  // "standard" -> shared pool only (and must obey FIFO queue)
+  // "express"  -> shared pool or dedicated express reserve (never touches trusted reserve!)
+  // "trusted"  -> shared pool or dedicated trusted reserve (verified appSession + pre-surge x402_access)
+  function tryAcquireOriginSlot(priority, req, safeHost) {
+    const nowMs = nowFn();
+    pruneQueueState(nowMs);
+
+    if (priority === "trusted") {
+      let pool = "";
+      if (sharedSlotsUsed < standardSlotLimit) {
+        sharedSlotsUsed++;
+        pool = "shared";
+      } else if (trustedDedicatedUsed < resolvedTrustedReserve) {
+        trustedDedicatedUsed++;
+        pool = "trusted";
+      } else {
+        return { admitted: false };
+      }
+      let released = false;
+      return {
+        admitted: true,
+        priority: "trusted",
+        bypassedQueue: false,
+        clearQueueCookie: false,
+        release() {
+          if (released) return;
+          released = true;
+          if (pool === "shared") sharedSlotsUsed--;
+          else trustedDedicatedUsed--;
+          pruneQueueState(nowFn());
+        },
+      };
+    }
+
+    if (priority === "express") {
+      let pool = "";
+      if (sharedSlotsUsed < standardSlotLimit && activeQueueWaiters.size === 0) {
+        sharedSlotsUsed++;
+        pool = "shared";
+      } else if (expressDedicatedUsed < resolvedExpressReserve) {
+        expressDedicatedUsed++;
+        pool = "express";
+      } else if (sharedSlotsUsed < standardSlotLimit) {
+        sharedSlotsUsed++;
+        pool = "shared";
+      } else {
+        return { admitted: false };
+      }
+      const bypassedQueue = pool === "express" || activeQueueWaiters.size > 0 || sharedSlotsUsed >= standardSlotLimit;
+      let released = false;
+      return {
+        admitted: true,
+        priority: "express",
+        bypassedQueue: pool === "express" || activeQueueWaiters.size > 0,
+        clearQueueCookie: Boolean(parseCookiePair(req.headers.cookie, "x402_queue")),
+        release() {
+          if (released) return;
+          released = true;
+          if (pool === "shared") sharedSlotsUsed--;
+          else expressDedicatedUsed--;
+          pruneQueueState(nowFn());
+        },
+      };
+    }
+
+    // Standard priority: must fit in standardSlotLimit AND be head-of-line if queue is non-empty
+    if (sharedSlotsUsed >= standardSlotLimit) {
+      return { admitted: false };
+    }
+    const ticket = readValidQueueTicket(req, safeHost, nowMs);
+    if (activeQueueWaiters.size > 0 && (!ticket || ticket.seq !== servingQueueSeq)) {
+      return { admitted: false };
+    }
+    // Reserve capacity synchronously. Consume the ticket only when admission succeeds.
+    // An expired or incorrect signature must leave the waiter in place.
+    sharedSlotsUsed++;
+    let released = false;
+    return {
+      admitted: true,
+      priority: "standard",
+      bypassedQueue: false,
+      clearQueueCookie: Boolean(ticket),
+      commitTicket() {
+        if (!ticket || released) return;
+        consumedQueueJtis.set(ticket.jti, ticket.exp + 60);
+        activeQueueWaiters.delete(ticket.seq);
+        pruneQueueState(nowFn());
+      },
+      release() {
+        if (released) return;
+        released = true;
+        sharedSlotsUsed--;
+        pruneQueueState(nowFn());
+      },
+    };
+  }
+
+  function mintFormToken(safeHost, proofFp) {
+    const nowSec = Math.floor(nowFn() / 1000);
+    const claims = {
+      host: safeHost,
+      gid: randomBytes(8).toString("hex"),
+      fp: proofFp,
+      iat: nowSec,
+      exp: nowSec + 300,
+    };
+    const raw = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const sig = createHmac("sha256", formTokenSecret).update(raw).digest("base64url");
+    return `${raw}.${sig}`;
+  }
+
+  function consumeFormToken(token, expectedHost) {
+    const [raw, sig] = String(token ?? "").trim().split(".");
+    if (!raw || !sig) return { ok: false, error: "malformed_token" };
+    const expected = createHmac("sha256", formTokenSecret).update(raw).digest("base64url");
+    if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      return { ok: false, error: "invalid_signature" };
+    }
+    let claims;
+    try {
+      claims = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    } catch {
+      return { ok: false, error: "malformed_token" };
+    }
+    const nowSec = Math.floor(nowFn() / 1000);
+    if (!claims?.gid || claims.exp <= nowSec) return { ok: false, error: "token_expired" };
+    if (expectedHost && String(claims.host).toLowerCase() !== String(expectedHost).toLowerCase()) {
+      return { ok: false, error: "host_mismatch" };
+    }
+    for (const [k, exp] of spentFormTokens) if (exp <= nowSec) spentFormTokens.delete(k);
+    if (spentFormTokens.has(claims.gid)) return { ok: false, error: "token_already_spent" };
+    spentFormTokens.set(claims.gid, claims.exp + 30);
+    return { ok: true, claims };
+  }
+
+  function mintFastLaneVoucher(channelId, cumAmount) {
+    const sig = createHmac("sha256", fastLaneSecret)
+      .update(`${ownerId}|${resolvedPayTo}|${channelId}|${cumAmount}`)
+      .digest("hex");
+    return { channelId, cumAmount: String(cumAmount), signature: sig };
+  }
+
+  function buildChallengeObject(req, safeHost, safePathname, search, routeKey, routeClass, standardTier = 0, errorReason = "") {
+    const nowSec = Math.floor(nowFn() / 1000);
+    const epoch = Math.floor(nowSec / epochSec);
+    advanceEpoch(epoch);
+    const expTier = expressTier;
+    // The browser price is fixed for this policy. Risk tiers apply only to metered APIs.
+    const stdAmount = standardAmountForSubnetTier(routeClass === "metered_api" ? standardTier : 0);
+    const expWorkAmount = expressWorkAmountForTier(expTier);
+    const chanAmount = channelAmountForTier(expTier);
+    const job = getJob();
+    const publicJob = { id: job.id, expiresAt: job.expiresAt, refreshAfter: job.refreshAfter, work: job.work };
+    const method = req.method ?? "GET";
+
+    const accepts = [];
+    const allowStandard =
+      !(routeClass === "metered_api" && expressOnlyApi) &&
+      !(surgePolicy === "express-only" && sharedSlotsUsed >= standardSlotLimit);
+
+    if (allowStandard) {
+      const stdToken = signOfferToken({
+        lane: "standard",
+        scheme: "work",
+        routeKey,
+        method,
+        epoch,
+        amount: stdAmount,
+        jobId: job.id,
+        expiresAt: job.expiresAt,
+      });
+      accepts.push({
+        scheme: "work",
+        network: "quai:9",
+        asset: "hash",
+        amount: stdAmount,
+        payTo: resolvedPayTo,
+        maxTimeoutSeconds: 30,
+        extra: {
+          name: "x402-work",
+          version: "1",
+          lane: "standard",
+          profile,
+          epoch,
+          expiresAt: job.expiresAt,
+          offerToken: stdToken,
+          job: publicJob,
+        },
+      });
+    }
+
+    const expWorkToken = signOfferToken({
+      lane: "express",
+      scheme: "work",
+      routeKey,
+      method,
+      epoch,
+      amount: expWorkAmount,
+      jobId: job.id,
+      expiresAt: job.expiresAt,
+    });
+    accepts.push({
+      scheme: "work",
+      network: "quai:9",
+      asset: "hash",
+      amount: expWorkAmount,
+      payTo: resolvedPayTo,
+      maxTimeoutSeconds: 30,
+      extra: {
+        name: "x402-work",
+        version: "1",
+        lane: "express",
+        profile,
+        epoch,
+        expiresAt: job.expiresAt,
+        offerToken: expWorkToken,
+        job: publicJob,
+      },
+    });
+
+    // Public voucher offer explicitly advertises local-hmac-simulation (never claiming live on-chain funded QUAI escrow)
+    const chanExp = nowSec + 60;
+    const chanToken = signOfferToken({
+      lane: "express",
+      scheme: "channel",
+      routeKey,
+      method,
+      epoch,
+      amount: chanAmount,
+      jobId: "channel",
+      expiresAt: chanExp,
+    });
+    accepts.push({
+      scheme: "channel",
+      network: "local-hmac",
+      asset: "QUAI-LOCAL-VOUCHER",
+      amount: chanAmount,
+      payTo: resolvedPayTo,
+      maxTimeoutSeconds: 60,
+      extra: {
+        name: "proofpass-local-hmac-voucher",
+        version: "1",
+        lane: "express",
+        settlementMode: "local-hmac-simulation",
+        onChainFunded: false,
+        authorizedPopId: ownerId,
+        epoch,
+        expiresAt: chanExp,
+        offerToken: chanToken,
+      },
+    });
+
+    return {
+      x402Version: 2,
+      ...(errorReason ? { error: errorReason } : {}),
+      resource: {
+        url: `http://${safeHost}${safePathname}${search}`,
+        description: `${safeHost}${safePathname}`,
+        mimeType: routeClass === "metered_api" ? "application/json" : "text/html",
+      },
+      accepts,
+    };
+  }
+
+  function send402(req, res, safeHost, safePathname, search, routeKey, routeClass, standardTier = 0, errorReason = "") {
+    stats.challengesIssued++;
+    const reqObj = buildChallengeObject(req, safeHost, safePathname, search, routeKey, routeClass, standardTier, errorReason);
+    const replay = /^invalid_(work_settled|work_conflict|channel_replayed)$/.test(errorReason);
+    const rejected = !replay && (String(errorReason).startsWith("invalid_") || errorReason === "insufficient_channel_increment");
+    logEvent(
+      req.method ?? "GET",
+      safePathname,
+      replay ? "replay_blocked" : rejected ? "proof_rejected" : "challenge_402",
+      `${errorReason ? `${errorReason} ` : ""}std=${reqObj.accepts[0]?.amount ?? "off"}`,
+    );
+
+    const baseHeaders = {
+      "payment-required": b64Json(reqObj),
+      "cache-control": "private, no-store",
+      vary: "Accept, Cookie, Payment-Signature",
+    };
+    const accept = String(req.headers.accept ?? "");
+    const wantsHtml = req.method === "GET" && accept.includes("text/html") && !accept.includes("application/json");
+    if (wantsHtml) {
+      const html = interstitialTpl
+        .replace("<!--__X402_OG_META__-->", ogTagsHtml)
+        .replace("__X402_CHALLENGE_JSON__", JSON.stringify(reqObj));
+      res.writeHead(402, { ...baseHeaders, "content-type": "text/html; charset=utf-8" });
+      res.end(html);
+      return;
+    }
+    res.writeHead(402, { ...baseHeaders, "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify(reqObj));
+  }
+
+  function peekSignatureLane(rawSigHeader) {
+    if (typeof rawSigHeader !== "string" || rawSigHeader.length === 0 || rawSigHeader.length > 32768) {
+      return { validEnvelope: false, lane: "standard", payload: null };
+    }
+    try {
+      const payload = JSON.parse(Buffer.from(rawSigHeader, "base64").toString("utf8"));
+      if (payload?.x402Version !== 2 || !payload?.accepted) {
+        return { validEnvelope: false, lane: "standard", payload: null };
+      }
+      const acc = payload.accepted;
+      const lane = acc.scheme === "channel" || acc.extra?.lane === "express" ? "express" : "standard";
+      return { validEnvelope: true, lane, payload };
+    } catch {
+      return { validEnvelope: false, lane: "standard", payload: null };
+    }
+  }
+
+  // Called ONLY AFTER an origin capacity slot has already been atomically acquired (when requireOriginSlot=true)!
+  function settleParsedSignature(req, res, parsedPayload, safeHost, safePathname, search, routeKey, routeClass, nowSec) {
+    const acc = parsedPayload.accepted;
+    const curEpoch = Math.floor(nowSec / epochSec);
+
+    // Local-HMAC Simulated Channel Voucher Settlement
+    if (acc?.scheme === "channel" && parsedPayload.payload?.voucher) {
+      const v = parsedPayload.payload.voucher;
+      const channelId = String(v?.channelId ?? "");
+      const cumStr = String(v?.cumAmount ?? "");
+      const offeredAmtStr = String(acc?.amount ?? "");
+      const validNet = acc.network === "local-hmac" || acc.network === "quai:9";
+      const validAsset = acc.asset === "QUAI-LOCAL-VOUCHER" || acc.asset === "QUAI";
+      if (
+        !/^[a-zA-Z0-9._:-]{1,128}$/.test(channelId) ||
+        !/^[1-9]\d{0,77}$/.test(cumStr) ||
+        !/^[1-9]\d{0,77}$/.test(offeredAmtStr) ||
+        !validNet ||
+        !validAsset ||
+        String(acc.payTo ?? "").toLowerCase() !== resolvedPayTo ||
+        acc.extra?.authorizedPopId !== ownerId
+      ) {
+        send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_channel_voucher");
+        return null;
+      }
+      const expected = createHmac("sha256", fastLaneSecret)
+        .update(`${ownerId}|${resolvedPayTo}|${channelId}|${cumStr}`)
+        .digest("hex");
+      const gotSig = String(v.signature ?? "");
+      if (gotSig.length !== expected.length || !timingSafeEqual(Buffer.from(gotSig), Buffer.from(expected))) {
+        send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_channel_voucher");
+        return null;
+      }
+      const activeExpTier = currentExpressTier(nowSec);
+      const requiredServerPrice = BigInt(channelAmountForTier(activeExpTier));
+      const clientAcceptedPrice = BigInt(offeredAmtStr);
+      const prevCum = channelReserved.get(channelId) ?? 0n;
+      const nextCum = BigInt(cumStr);
+      if (clientAcceptedPrice < requiredServerPrice || nextCum <= prevCum || nextCum - prevCum < requiredServerPrice) {
+        send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "insufficient_channel_increment");
+        return null;
+      }
+      const txId = `channel:${channelId}:${nextCum.toString()}`;
+      if (spentFingerprints.has(txId)) {
+        stats.replaysBlocked++;
+        send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_channel_replayed");
+        return null;
+      }
+      spentFingerprints.set(txId, { binding: routeKey, exp: nowSec + 3600 });
+      channelReserved.set(channelId, nextCum);
+      stats.proofsSettled++;
+      stats.expressSettled++;
+      stats.vouchersSettled++;
+      advanceEpoch(curEpoch);
+      epochExpressSettled++;
+      return {
+        lane: "express",
+        fingerprint: txId,
+        respHeader: b64Json({
+          success: true,
+          transaction: txId,
+          network: "local-hmac",
+          asset: "QUAI-LOCAL-VOUCHER",
+          amount: requiredServerPrice.toString(),
+          extra: {
+            scheme: "channel",
+            lane: "express",
+            settlementMode: "local-hmac-simulation",
+            onChainFunded: false,
+            ownerId,
+            storeGeneration,
+          },
+        }),
+      };
+    }
+
+    const lane = acc?.extra?.lane === "express" ? "express" : "standard";
+    const offerEpoch = Number(acc?.extra?.epoch);
+    const offerExp = Number(acc?.extra?.expiresAt ?? acc?.extra?.job?.expiresAt ?? 0);
+    const jobId = String(acc?.extra?.job?.id ?? "");
+    if (
+      !jobId.startsWith(`${ownerId}:`) ||
+      !Number.isInteger(offerEpoch) ||
+      (offerEpoch !== curEpoch && offerEpoch !== curEpoch - 1) ||
+      offerExp <= nowSec ||
+      acc.scheme !== "work" ||
+      acc.asset !== "hash" ||
+      acc.network !== "quai:9" ||
+      String(acc.payTo ?? "").toLowerCase() !== resolvedPayTo ||
+      acc.extra?.name !== "x402-work" ||
+      acc.extra?.version !== "1" ||
+      acc.extra?.profile !== profile ||
+      !verifyOfferToken(acc.extra?.offerToken, {
+        lane,
+        scheme: "work",
+        routeKey,
+        method: req.method ?? "GET",
+        epoch: offerEpoch,
+        amount: String(acc.amount ?? ""),
+        jobId,
+        expiresAt: offerExp,
+      })
+    ) {
+      send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_work_stale");
+      return null;
+    }
+
+    let job = activeJobs.get(jobId);
+    if (!job && !liveStratumTemplate && offerExp > nowSec) {
+      // `verifyOfferToken` above already HMAC-authenticated `jobId` and `offerExp` under `offerSecret`.
+      // Reconstruct the deterministic synthetic work template so stateless serverless instances can settle offers minted by sibling instances.
+      const parts = jobId.split(":");
+      const jobTs = Number(parts[2]);
+      if (Number.isInteger(jobTs) && jobTs > 0) {
+        const addrHex = resolvedPayTo.replace(/^0x/i, "");
+        job = {
+          id: jobId,
+          expiresAt: offerExp,
+          refreshAfter: Math.max(nowSec, offerExp - 8),
+          work: {
+            extraNonce1,
+            extraNonce2Size: 4,
+            previousBlockHash: "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+            coinbase1: "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff08",
+            coinbase2: `ffffffff0100f2052a010000001976a914${addrHex}88ac00000000`,
+            merkleBranches: [],
+            version: "20000000",
+            bits: "1d00ffff",
+            time: (jobTs >>> 0).toString(16).padStart(8, "0"),
+          },
+        };
+      }
+    }
+    if (!job || job.expiresAt <= nowSec) {
+      send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "invalid_work_stale");
+      return null;
+    }
+
+    if (activeVerifications >= maxConcurrentVerifications) {
+      res.writeHead(503, { "content-type": "application/json; charset=utf-8", "retry-after": "1" });
+      res.end(JSON.stringify({ error: "verification_busy", retryAfterSeconds: 1 }));
+      return null;
+    }
+
+    let verified;
+    activeVerifications++;
+    try {
+      verified =
+        typeof customWorkVerifier === "function"
+          ? customWorkVerifier(profile, "quai:9", String(acc.amount), job.work, parsedPayload.payload?.solution ?? {})
+          : verifyWorkProof(profile, "quai:9", String(acc.amount), job.work, parsedPayload.payload?.solution ?? {});
+    } catch (err) {
+      const msg = err instanceof Error && err.message.startsWith("invalid_") ? err.message : "invalid_work_payload";
+      send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, msg);
+      return null;
+    } finally {
+      activeVerifications--;
+    }
+
+    for (const [fp, item] of spentFingerprints) if (item.exp <= nowSec) spentFingerprints.delete(fp);
+    const binding = `${routeKey}|${acc.amount}|${job.id}`;
+    if (spentFingerprints.has(verified.fingerprint)) {
+      stats.replaysBlocked++;
+      const prev = spentFingerprints.get(verified.fingerprint);
+      send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, prev.binding === binding ? "invalid_work_settled" : "invalid_work_conflict");
+      return null;
+    }
+    spentFingerprints.set(verified.fingerprint, { binding, exp: job.expiresAt + 30 });
+
+    const shareSubmitted = submitUpstreamShareIfQualifying(job, parsedPayload.payload.solution, verified.score);
+    stats.proofsSettled++;
+    stats.hashesSettled += Number(acc.amount) || 0;
+    if (lane === "express") {
+      stats.expressSettled++;
+      advanceEpoch(curEpoch);
+      epochExpressSettled++;
+    }
+
+    return {
+      lane,
+      fingerprint: verified.fingerprint,
+      respHeader: b64Json({
+        success: true,
+        transaction: verified.fingerprint,
+        network: "quai:9",
+        amount: String(acc.amount),
+        extra: {
+          lane,
+          profile,
+          jobId: job.id,
+          ownerId,
+          storeGeneration,
+          sourceAccepted: shareSubmitted,
+        },
+      }),
+    };
+  }
+
+  function buildSafeUpstreamUrl(safePathname, search) {
+    const basePrefix = originBase.pathname.endsWith("/")
+      ? originBase.pathname.slice(0, -1)
+      : originBase.pathname;
+    const target = new URL(originBase.origin);
+    target.pathname = basePrefix + safePathname || "/";
+    target.search = search;
+    if (target.origin !== originBase.origin) {
+      throw new Error("upstream_origin_mismatch");
+    }
+    return target;
+  }
+
+  function sanitizeUpstreamRequestHeaders(req, safeHost) {
+    const connTokens = new Set();
+    if (req.headers.connection) {
+      for (const part of String(req.headers.connection).split(",")) {
+        const name = part.trim().toLowerCase();
+        if (name) connTokens.add(name);
+      }
+    }
+    const fwd = {};
+    for (const [k, v] of Object.entries(req.headers)) {
+      const lower = k.toLowerCase();
+      if (v === undefined) continue;
+      if (HOP_BY_HOP_HEADERS.has(lower) || connTokens.has(lower)) continue;
+      if (lower === "x-proofpass-synthetic") continue;
+      if (
+        !trustProxyHeaders &&
+        (lower === "x-ja4-fingerprint" ||
+          lower === "x-asn-type" ||
+          lower === "x-forwarded-for" ||
+          lower === "x-real-ip" ||
+          lower === "x-forwarded-proto" ||
+          lower === "x-forwarded-host" ||
+          lower === "x-proofpass-verified-session")
+      ) {
+        continue;
+      }
+      fwd[lower] = Array.isArray(v) ? v.join(", ") : String(v);
+    }
+    const remoteIp = String(req.socket?.remoteAddress ?? "").replace(/^::ffff:/, "");
+    if (!trustProxyHeaders && remoteIp) {
+      fwd["x-forwarded-for"] = remoteIp;
+      fwd["x-forwarded-host"] = safeHost;
+      fwd["x-forwarded-proto"] = "http";
+    }
+    return fwd;
+  }
+
+  function serveWaitingRoomHold(req, res, u, safeHost, routeKey, routeClass, extraCookies = []) {
+    stats.waitingRoomQueued++;
+    const nowMs = nowFn();
+    const { queuePosition, setCookieHeader } = issueOrRefreshQueueTicket(req, safeHost, nowMs);
+    const allCookies = [...extraCookies];
+    if (setCookieHeader) allCookies.push(setCookieHeader);
+    if (queuePosition === null) {
+      res.writeHead(503, {
+        "content-type": "application/json; charset=utf-8", "retry-after": "3", "cache-control": "private, no-store",
+        ...(allCookies.length ? { "set-cookie": allCookies } : {}),
+      });
+      res.end(JSON.stringify({ error: "queue_full", retryAfterSeconds: 3 }));
+      return;
+    }
+    const activeSlots = totalActiveSlots();
+    logEvent(req.method ?? "GET", u.pathname, "waiting_room", `pos=#${queuePosition} (${activeSlots}/${maxOriginConcurrent})`);
+
+    const expressChallenge = buildChallengeObject(req, safeHost, u.pathname, u.search, routeKey, routeClass, 0, "waiting_room_express_bypass_available");
+    const wantsJson = String(req.headers.accept ?? "").includes("application/json");
+    const expressSlotsOpen = expressDedicatedUsed < resolvedExpressReserve || sharedSlotsUsed < standardSlotLimit;
+    const headers = {
+      "content-type": wantsJson ? "application/json; charset=utf-8" : "text/html; charset=utf-8",
+      "retry-after": "3",
+      "cache-control": "private, no-store",
+      "permissions-policy": "local-network-access=(self), loopback-network=(self), local-network=(self)",
+      "payment-required": b64Json(expressChallenge),
+      ...(allCookies.length ? { "set-cookie": allCookies } : {}),
+    };
+    res.writeHead(503, headers);
+    res.end(
+      wantsJson
+        ? JSON.stringify({
+            error: "waiting_room_active",
+            queuePosition,
+            retryAfterSeconds: 3,
+            activeSlots,
+            standardSlotLimit,
+            expressReserveSlots: resolvedExpressReserve,
+            trustedReserveSlots: resolvedTrustedReserve,
+            maxSlots: maxOriginConcurrent,
+            expressBypassAvailable: expressSlotsOpen,
+            expressAccepts: expressChallenge.accepts.filter((a) => a.extra?.lane === "express"),
+          })
+        : renderWaitingRoomHtml({
+            queuePosition,
+            activeSlots,
+            maxSlots: maxOriginConcurrent,
+            expressOfferJson: JSON.stringify(expressChallenge),
+            minerUrl: localMinerUrl,
+          }),
+    );
+  }
+
+  function appendSetCookie(extraHeaders, newCookie) {
+    if (!newCookie) return extraHeaders;
+    const cur = extraHeaders["set-cookie"];
+    if (!cur) return { ...extraHeaders, "set-cookie": newCookie };
+    const arr = Array.isArray(cur) ? [...cur, newCookie] : [cur, newCookie];
+    return { ...extraHeaders, "set-cookie": arr };
+  }
+
+  // Forwards using an already-acquired heldSlot (or acquires one if heldSlot is null) and releases it in finally!
+  async function forwardWithPostGateChecks(req, res, u, safeHost, routeClass, extraHeaders = {}, priority = "standard", heldSlot = null) {
+    const slot = heldSlot ?? tryAcquireOriginSlot(priority, req, safeHost);
+    if (!slot.admitted) {
+      const cookiesToKeep = extraHeaders["set-cookie"]
+        ? Array.isArray(extraHeaders["set-cookie"])
+          ? extraHeaders["set-cookie"]
+          : [extraHeaders["set-cookie"]]
+        : [];
+      serveWaitingRoomHold(req, res, u, safeHost, `${safeHost}:${u.pathname}`, routeClass, cookiesToKeep);
+      return;
+    }
+
+    try {
+      slot.commitTicket?.();
+      if (slot.clearQueueCookie) {
+        extraHeaders = appendSetCookie(extraHeaders, "x402_queue=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+      }
+      if (slot.bypassedQueue) {
+        stats.expressQueueBypasses++;
+        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "express-priority" };
+      } else if (slot.priority === "express" && !extraHeaders["x-proofpass-lane"]) {
+        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "express-priority" };
+      } else if (slot.priority === "trusted" && !extraHeaders["x-proofpass-lane"]) {
+        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "trusted-session" };
+      }
+
+      const rawBody = await readBodyLimited(req, maxBodyBytes);
+      const bodyText = rawBody.toString("utf8");
+
+      if (routeClass === "metered_api" && (req.method === "POST" || req.method === "PUT")) {
+        if (rawBody.byteLength > 0) {
+          try {
+            JSON.parse(bodyText);
+          } catch {
+            logEvent(req.method, u.pathname, "api_shield_reject", "invalid_json_body");
+            res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ error: "invalid_json_body" }));
+            return;
+          }
+        }
+      }
+
+      if (activeWafEnabled) {
+        const wafCheck = inspectWaf(`${u.pathname}${u.search}`, String(req.headers["user-agent"] ?? ""), bodyText.slice(0, 32768), disabledWafRules);
+        if (wafCheck.blocked) {
+          stats.wafBlocked++;
+          logEvent(req.method ?? "GET", u.pathname, "waf_block", wafCheck.ruleId);
+          res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "waf_blocked", rule: wafCheck.ruleId }));
+          return;
+        }
+      }
+
+      const tctx = currentCtx();
+      if (tctx) {
+        tctx.forwarded = true;
+        if (!tctx.lane) tctx.lane = slot.priority === "express" ? "express" : slot.priority === "trusted" ? "trusted" : "";
+      }
+
+      if (typeof customOriginHandler === "function") {
+        await customOriginHandler(req, res, u, rawBody, extraHeaders);
+        return;
+      }
+      if (originSocket) {
+        const clientClosed = new AbortController();
+        const onClose = () => clientClosed.abort();
+        res.once("close", onClose);
+        try {
+          const upstream = await requestPrivateOrigin(originSocket, {
+            pathname: u.pathname + u.search,
+            method: req.method,
+            headers: {
+              ...sanitizeUpstreamRequestHeaders(req, safeHost),
+              host: safeHost,
+              ...(!["GET", "HEAD"].includes(req.method ?? "GET") ? { "content-length": String(rawBody.length) } : {}),
+            },
+            body: ["GET", "HEAD"].includes(req.method ?? "GET") ? undefined : rawBody,
+            signal: AbortSignal.any([clientClosed.signal, AbortSignal.timeout(30_000)]),
+          });
+          const connectionTokens = new Set(String(upstream.headers.connection ?? "").toLowerCase().split(",").map((item) => item.trim()));
+          const headers = Object.fromEntries(Object.entries(upstream.headers)
+            .filter(([name]) => !HOP_BY_HOP_HEADERS.has(name) && !connectionTokens.has(name)));
+          if (!connectionTokens.has("content-length") && upstream.headers["content-length"] !== undefined) {
+            headers["content-length"] = upstream.headers["content-length"];
+          }
+          res.writeHead(upstream.statusCode, { ...headers, ...extraHeaders });
+          await pipeline(upstream, res);
+        } catch (error) {
+          if (clientClosed.signal.aborted || res.destroyed) return;
+          if (res.headersSent) {
+            res.destroy(error);
+            return;
+          }
+          logEvent(req.method ?? "GET", u.pathname, "upstream_error", "502_private_origin");
+          res.writeHead(502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ error: "bad_gateway", detail: "upstream_unreachable" }));
+        } finally {
+          res.off("close", onClose);
+        }
+        return;
+      }
+      if (!originBase) {
+        if (u.pathname === "/api/pay-per-call") {
+          const parsed = rawBody.length ? JSON.parse(bodyText) : {};
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", ...extraHeaders });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              lane: slot.priority,
+              message: "Paid POST API call unlocked via ProofPass API gate!",
+              echo: parsed,
+              time: new Date(nowFn()).toISOString(),
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...extraHeaders });
+        res.end(
+          renderDemoOriginHtml({
+            pathname: u.pathname,
+            lane: currentCtx()?.lane || slot.priority,
+            profile,
+            baseAmount,
+            sessionTtlSec,
+            version: PROOFPASS_VERSION,
+          }),
+        );
+        return;
+      }
+
+      const target = buildSafeUpstreamUrl(u.pathname, u.search);
+      const fwdHeaders = sanitizeUpstreamRequestHeaders(req, safeHost);
+      let upstreamRes;
+      try {
+        upstreamRes = await fetch(target, {
+          method: req.method,
+          headers: fwdHeaders,
+          body: ["GET", "HEAD"].includes(req.method ?? "GET") ? undefined : rawBody,
+          redirect: "manual",
+        });
+      } catch {
+        logEvent(req.method ?? "GET", u.pathname, "upstream_error", "502_bad_gateway");
+        res.writeHead(502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ error: "bad_gateway", detail: "upstream_unreachable" }));
+        return;
+      }
+
+      const upstreamBuf = Buffer.from(await upstreamRes.arrayBuffer());
+      const outHeaders = {};
+      for (const [k, v] of upstreamRes.headers.entries()) {
+        const lower = k.toLowerCase();
+        if (HOP_BY_HOP_HEADERS.has(lower) || lower === "content-encoding") continue;
+        outHeaders[k] = v;
+      }
+      outHeaders["content-length"] = String(upstreamBuf.byteLength);
+      Object.assign(outHeaders, extraHeaders);
+      res.writeHead(upstreamRes.status, outHeaders);
+      res.end(upstreamBuf);
+    } finally {
+      slot.release();
+    }
+  }
+
+  const innerHandler = async (req, res) => {
+    req.on("error", () => {});
+    res.on("error", () => {});
+
+    try {
+      const rawUrl = String(req.url ?? "/");
+      if (req.method === "CONNECT" || !rawUrl.startsWith("/") || rawUrl.startsWith("//")) {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "invalid_request_target" }));
+        return;
+      }
+
+      const safeHost = sanitizeHostHeader(req.headers.host, `${host}:${port}`);
+      if (!safeHost) {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "invalid_host_header" }));
+        return;
+      }
+
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(rawUrl, `http://${safeHost}`);
+      } catch {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "malformed_url" }));
+        return;
+      }
+
+      const cleanPath = normalizeRequestPath(parsedUrl.pathname);
+      if (!cleanPath) {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "invalid_request_path" }));
+        return;
+      }
+      const u = new URL(`http://${safeHost}`);
+      u.pathname = cleanPath;
+      u.search = parsedUrl.search;
+
+      // IP access rules (block wins over allow) apply to everything except the console itself.
+      let accessAllowRule = null;
+      if (accessRules.length && !CONSOLE_PATHS.has(u.pathname)) {
+        const c = currentCtx();
+        const ip = c?.ip ?? clientIp(req, trustFor(req));
+        const cc = c?.country ?? resolveGeo(req, ip, trustFor(req), geoLookup).country;
+        const blockRule = accessRules.find((r) => r.action === "block" && accessRuleMatches(r, ip, cc));
+        const matched = blockRule ?? accessRules.find((r) => r.action === "allow" && accessRuleMatches(r, ip, cc));
+        if (matched) {
+          matched.hits++;
+          matched.lastHit = nowFn();
+        }
+        if (blockRule) {
+          stats.accessRuleBlocks++;
+          logEvent(req.method ?? "GET", u.pathname, "access_rule_block", `${blockRule.label}${blockRule.note ? ` (${blockRule.note})` : ""}`);
+          res.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ error: "blocked_by_access_rule" }));
+          return;
+        }
+        accessAllowRule = matched ?? null;
+      }
+
+      if (u.pathname === "/.well-known/x402") {
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        res.end(
+          JSON.stringify({
+            x402Version: 2,
+            product: "proofpass",
+            version: "1.0.0",
+            lanes: ["standard", "express"],
+            schemes: ["work", "channel"],
+            voucherNetwork: "local-hmac",
+            voucherAsset: "QUAI-LOCAL-VOUCHER",
+            voucherSettlementMode: "local-hmac-simulation",
+            onChainVoucherFunded: false,
+            network: "quai:9",
+            profiles: [profile],
+            payTo: resolvedPayTo,
+          }),
+        );
+        return;
+      }
+      if (u.pathname === "/__proofpass/fetch.mjs" || u.pathname === "/__x402/x402-fetch.mjs") {
+        res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" });
+        res.end(fetchHelperJs);
+        return;
+      }
+      if (u.pathname === "/__proofpass/widget.js") {
+        res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" });
+        res.end(widgetJs);
+        return;
+      }
+      if (u.pathname === "/__proofpass/no-wasm") {
+        const nowSec = Math.floor(nowFn() / 1000);
+        const pfx = clientIpPrefix(req, trustFor(req));
+        let nb = noWasmBuckets.get(pfx);
+        if (!nb || nowSec - nb.windowStart >= 60) nb = { count: 1, windowStart: nowSec };
+        else nb.count++;
+        noWasmBuckets.set(pfx, nb);
+        if (nb.count > 6) {
+          res.writeHead(429, { "content-type": "application/json; charset=utf-8", "retry-after": "60" });
+          res.end(JSON.stringify({ error: "no_wasm_fallback_rate_limited" }));
+          return;
+        }
+        const rawRet = parsedUrl.searchParams.get("return") || "/";
+        const safeRet = rawRet.startsWith("/") && !rawRet.startsWith("//") ? rawRet : "/";
+        const ticketParam = parsedUrl.searchParams.get("ticket") || "";
+        if (ticketParam) {
+          const [tRaw, tSig] = ticketParam.split(".");
+          const expSig = tRaw ? createHmac("sha256", queueSecret).update("nowasm|" + tRaw).digest("base64url") : "";
+          if (tRaw && tSig && tSig.length === expSig.length && timingSafeEqual(Buffer.from(tSig), Buffer.from(expSig))) {
+            const claims = JSON.parse(Buffer.from(tRaw, "base64url").toString("utf8"));
+            if (claims.aud === safeHost && nowSec >= claims.readyAt && nowSec <= claims.exp && !spentFormTokens.has("nw:" + claims.nonce)) {
+              spentFormTokens.set("nw:" + claims.nonce, claims.exp + 30);
+              const grantCk = issueGrantCookie(req, safeHost, `nowasm:${claims.nonce}`, "standard", 6);
+              res.writeHead(302, { location: safeRet, "set-cookie": grantCk, "cache-control": "no-store" });
+              res.end();
+              return;
+            }
+          }
+        }
+        const tRaw = Buffer.from(
+          JSON.stringify({ aud: safeHost, readyAt: nowSec + 3, exp: nowSec + 60, nonce: randomBytes(6).toString("hex") }),
+        ).toString("base64url");
+        const tSig = createHmac("sha256", queueSecret).update("nowasm|" + tRaw).digest("base64url");
+        const nextHref = `/__proofpass/no-wasm?return=${encodeURIComponent(safeRet)}&ticket=${tRaw}.${tSig}`;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.end(
+          `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3;url=${escapeHtml(nextHref)}"><title>No-WASM Queue · ProofPass</title></head><body style="font-family:system-ui,sans-serif;background:#061711;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;"><main style="max-width:400px;padding:24px;border-radius:14px;background:#0b221a;border:1px solid #173b2e;"><h1 style="font-size:18px;margin:0 0 8px;">WebAssembly unavailable</h1><p style="font-size:13.5px;color:#94a3b8;margin:0;">Admitting your browser via the 3-second low-rate fallback queue…</p></main></body></html>`,
+        );
+        return;
+      }
+      if (u.pathname === "/__proofpass/dashboard") {
+        if (!publicDashboard && !allowRemoteAdmin && !isLoopbackAddress(req.socket?.remoteAddress)) {
+          res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "admin_loopback_only" }));
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-frame-options": "DENY",
+          "content-security-policy": "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+        });
+        res.end(DASHBOARD_HTML);
+        return;
+      }
+      if (u.pathname === "/__proofpass/bot-inspect") {
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify(assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) }), null, 2));
+        return;
+      }
+      if (u.pathname === "/__proofpass/challenge") {
+        const nowSec = Math.floor(nowFn() / 1000);
+        const pfxRate = checkPrefixRate(req, nowSec);
+        if (pfxRate.overLimit) {
+          stats.rateLimited++;
+          res.writeHead(429, { "content-type": "application/json; charset=utf-8", "retry-after": "60" });
+          res.end(JSON.stringify({ error: "rate_limit_exceeded", retryAfterSeconds: 60 }));
+          return;
+        }
+        const routeKey = `${safeHost}:/__proofpass/challenge`;
+        if (!req.headers["payment-signature"]) {
+          pfxRate.bucket.unpaidCount++;
+          send402(req, res, safeHost, u.pathname, u.search, routeKey, "interactive_app", 0);
+          return;
+        }
+        const peek = peekSignatureLane(req.headers["payment-signature"]);
+        if (!peek.validEnvelope) {
+          send402(req, res, safeHost, u.pathname, u.search, routeKey, "interactive_app", 0, "invalid_work_payload");
+          return;
+        }
+        const settled = settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, "interactive_app", nowSec);
+        if (!settled) return;
+        logEvent(req.method ?? "POST", u.pathname, `settled_${settled.lane}`, "form_challenge");
+        const token = mintFormToken(safeHost, settled.fingerprint);
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "payment-response": settled.respHeader });
+        res.end(JSON.stringify({ ok: true, token }));
+        return;
+      }
+      if (u.pathname === "/__proofpass/verify" && req.method === "POST") {
+        const rawBody = await readBodyLimited(req, 65536);
+        let parsed = {};
+        try {
+          parsed = JSON.parse(rawBody.toString("utf8"));
+        } catch {}
+        const result = consumeFormToken(parsed.token, safeHost);
+        if (!result.ok) {
+          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ success: false, error: result.error }));
+          return;
+        }
+        stats.formsVerified++;
+        logEvent("POST", "/__proofpass/verify", "form_verified", result.claims.gid);
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ success: true, grantId: result.claims.gid, proof: result.claims.fp }));
+        return;
+      }
+      if (u.pathname === "/__proofpass/admin" && req.method === "POST") {
+        const auth = verifyAdminBearer(req);
+        if (!auth.ok) {
+          res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: auth.error }));
+          return;
+        }
+        const ct = String(req.headers["content-type"] ?? "").toLowerCase();
+        if (!ct.includes("application/json")) {
+          res.writeHead(415, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "json_content_type_required" }));
+          return;
+        }
+        if (req.headers.origin) {
+          try {
+            const origUrl = new URL(String(req.headers.origin));
+            if (origUrl.host.toLowerCase() !== safeHost) {
+              res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+              res.end(JSON.stringify({ error: "cross_origin_admin_rejected" }));
+              return;
+            }
+          } catch {
+            res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ error: "invalid_origin_header" }));
+            return;
+          }
+        }
+        const rawBody = await readBodyLimited(req, 65536);
+        let cmd = {};
+        try {
+          cmd = JSON.parse(rawBody.toString("utf8"));
+        } catch {
+          res.writeHead(400, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "invalid_json_body" }));
+          return;
+        }
+        if (!cmd || typeof cmd !== "object" || Array.isArray(cmd)) cmd = {};
+        const result = applyAdminCommand(cmd, clientIp(req, false));
+        res.writeHead(result.status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify(result.body));
+        return;
+      }
+      if (u.pathname === "/__proofpass/logs") {
+        const auth = verifyAdminBearer(req);
+        const sp = parsedUrl.searchParams;
+        const type = ["access", "security", "audit"].includes(sp.get("type")) ? sp.get("type") : "access";
+        if (!auth.ok && (publicLogs !== "redacted" || type === "audit")) {
+          res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: auth.error }));
+          return;
+        }
+        const out = telemetry.logs({
+          type,
+          limit: Number(sp.get("limit") ?? 100),
+          before: Number(sp.get("before") ?? 0),
+          after: Number(sp.get("after") ?? 0),
+          q: sp.get("q") ?? "",
+          outcome: sp.get("outcome") ?? "",
+          country: (sp.get("country") ?? "").toUpperCase(),
+          status: sp.get("status") ?? "",
+          severity: sp.get("severity") ?? "",
+          synthetic: sp.get("synthetic") ?? "",
+          redact: !auth.ok,
+        });
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ ...out, redacted: !auth.ok }));
+        return;
+      }
+      if (u.pathname === "/__proofpass/stats" || u.pathname === "/__x402/stats") {
+        const auth = verifyAdminBearer(req);
+        if (!publicStats && !auth.ok) {
+          res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: auth.error }));
+          return;
+        }
+        const nowSec = Math.floor(nowFn() / 1000);
+        res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(
+          JSON.stringify(
+            {
+              ...stats,
+              enforcement: activeEnforcement,
+              storeGeneration,
+              currentTier: currentExpressTier(nowSec),
+              expressTier: currentExpressTier(nowSec),
+              activeOriginSlots: totalActiveSlots(),
+              standardSlotLimit,
+              expressReserveSlots: resolvedExpressReserve,
+              trustedReserveSlots: resolvedTrustedReserve,
+              maxOriginConcurrent,
+              ...(auth.ok ? { bypassPrefixes: activeBypasses, recentEvents } : {}),
+              ...(parsedUrl.searchParams.get("view") === "console"
+                ? { console: buildConsoleView(auth.ok, String(parsedUrl.searchParams.get("range") ?? "24h")) }
+                : {}),
+            },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
+      if (u.pathname === "/__proofpass/logout" || u.pathname === "/__x402/logout") {
+        res.writeHead(302, {
+          location: "/",
+          "set-cookie": [
+            "x402_access=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+            "x402_queue=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+          ],
+        });
+        res.end();
+        return;
+      }
+
+      const routeClass = classifyRoute(u.pathname);
+      const tctx = currentCtx();
+      if (tctx) tctx.routeClass = routeClass;
+      if (routeClass === "public_static") {
+        setLane("bypass");
+        if (!originBase && !customOriginHandler && (u.pathname === "/favicon.ico" || u.pathname === "/robots.txt")) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass);
+        return;
+      }
+
+      if (await isVerifiedSearchCrawler(req)) {
+        if (tctx) {
+          tctx.lane = "crawler";
+          if (tctx.bot) tctx.bot.class = "verified_crawler";
+        }
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-crawler": "verified" });
+        return;
+      }
+
+      if (accessAllowRule) {
+        setLane("allowlisted");
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-lane": "allowlisted" });
+        return;
+      }
+
+      const nowSec = Math.floor(nowFn() / 1000);
+      const pfxRate = checkPrefixRate(req, nowSec);
+      const routeKey = `${safeHost}:${u.pathname}`;
+      const sig = req.headers["payment-signature"];
+
+      if (req.headers["early-data"] === "1" && (sig || !["GET", "HEAD"].includes(req.method ?? "GET"))) {
+        res.writeHead(425, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "too_early_0rtt_rejected" }));
+        return;
+      }
+
+      // Atomic acquire-BEFORE-settle: reserve origin slot BEFORE verifying/consuming proof or voucher!
+      if (typeof sig === "string" && sig.length > 0) {
+        const peek = peekSignatureLane(sig);
+        if (!peek.validEnvelope) {
+          send402(req, res, safeHost, u.pathname, u.search, routeKey, routeClass, 0, "invalid_work_payload");
+          return;
+        }
+        const heldSlot = tryAcquireOriginSlot(peek.lane, req, safeHost);
+        if (!heldSlot.admitted) {
+          if (peek.lane === "express") {
+            stats.waitingRoomQueued++;
+            res.writeHead(503, { "content-type": "application/json; charset=utf-8", "retry-after": "2", "cache-control": "no-store" });
+            res.end(JSON.stringify({ error: "origin_at_hard_capacity_payment_not_charged", retryAfterSeconds: 2 }));
+            return;
+          }
+          // Standard proof arrived when standard slots are full: mark surge start BEFORE minting grant so g0 === surgeStartedAtSec
+          if (surgeStartedAtSec === 0) surgeStartedAtSec = nowSec;
+          const settledForSession =
+            routeClass === "interactive_app"
+              ? settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, routeClass, nowSec)
+              : null;
+          if (routeClass === "interactive_app" && !settledForSession) return;
+          const extraCookies = settledForSession
+            ? [issueGrantCookie(req, safeHost, settledForSession.fingerprint, "standard")]
+            : [];
+          if (settledForSession) res.setHeader("payment-response", settledForSession.respHeader);
+          serveWaitingRoomHold(req, res, u, safeHost, routeKey, routeClass, extraCookies);
+          return;
+        }
+
+        let transferredToForward = false;
+        try {
+          const settled = settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, routeClass, nowSec);
+          if (!settled) return;
+          const extra = {
+            "payment-response": settled.respHeader,
+            ...(routeClass === "interactive_app" ? { "set-cookie": issueGrantCookie(req, safeHost, settled.fingerprint, settled.lane) } : {}),
+          };
+          logEvent(req.method ?? "GET", u.pathname, `settled_${settled.lane}`, settled.fingerprint.slice(0, 14));
+          transferredToForward = true;
+          await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, extra, settled.lane, heldSlot);
+          return;
+        } finally {
+          if (!transferredToForward) heldSlot.release();
+        }
+      }
+
+      // Cryptographically verified app-session assertion (HMAC + aud + exp under appSessionSecret — never mere cookie presence!)
+      if (routeClass === "interactive_app") {
+        const verifiedAppSess = verifyAppSession(req, safeHost, nowSec);
+        if (verifiedAppSess) {
+          stats.trustedSessionPasses++;
+          setLane("trusted");
+          await forwardWithPostGateChecks(
+            req,
+            res,
+            u,
+            safeHost,
+            routeClass,
+            { "x-proofpass-lane": "trusted-session" },
+            "trusted",
+          );
+          return;
+        }
+      }
+
+      if (routeClass === "interactive_app") {
+        const ck = checkCookie(req, safeHost);
+        if (ck.valid) {
+          stats.cookiePasses++;
+          setLane("session");
+          const renewed = ck.refresh ? renewGrantCookie(req, ck.claims) : null;
+          const extra = renewed ? { "set-cookie": renewed } : {};
+          pruneQueueState(nowFn());
+          const isPreSurge = surgeStartedAtSec > 0 && (ck.claims.g0 ?? ck.claims.iat) < surgeStartedAtSec;
+          const prio = ck.claims.lane === "express" ? "express" : isPreSurge ? "trusted" : "standard";
+          await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, extra, prio);
+          return;
+        }
+        if (ck.overQuota && activeEnforcement === "enforce") {
+          stats.rateLimited++;
+          logEvent(req.method ?? "GET", u.pathname, "rate_limit_429", "grant_quota_exceeded");
+          res.writeHead(429, { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" });
+          res.end(JSON.stringify({ error: "grant_quota_exceeded" }));
+          return;
+        }
+      }
+
+      if (pfxRate.overLimit) {
+        stats.rateLimited++;
+        logEvent(req.method ?? "GET", u.pathname, "rate_limit_429", `unpaid=${pfxRate.bucket.unpaidCount}`);
+        res.writeHead(429, { "content-type": "application/json; charset=utf-8", "retry-after": "60" });
+        res.end(JSON.stringify({ error: "rate_limit_exceeded", retryAfterSeconds: 60 }));
+        return;
+      }
+
+      if (activeEnforcement === "observe") {
+        stats.observeWouldChallenge++;
+        setLane("observe");
+        logEvent(req.method ?? "GET", u.pathname, "observe_pass", "would_challenge_402");
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-observe": "would-challenge" });
+        return;
+      }
+
+      pfxRate.bucket.unpaidCount++;
+      advanceEpoch(Math.floor(nowSec / epochSec));
+      epochStandardArrivals++;
+      if (activeMode === "adaptive" && epochStandardArrivals <= passThroughLimit && routeClass === "interactive_app") {
+        setLane("adaptive");
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass);
+        return;
+      }
+
+      const botRisk = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) });
+      const stdTier = Math.min(maxStandardSubnetTier, pfxRate.subnetTier + botRisk.tierOffset);
+      send402(req, res, safeHost, u.pathname, u.search, routeKey, routeClass, stdTier);
+    } catch (err) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      if (err instanceof PayloadTooLargeError || err?.statusCode === 413) {
+        res.writeHead(413, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "payload_too_large" }));
+        return;
+      }
+      res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: "internal_proxy_error" }));
+    }
+  };
+
+  const CONSOLE_PATHS = new Set([
+    "/__proofpass/stats",
+    "/__x402/stats",
+    "/__proofpass/logs",
+    "/__proofpass/admin",
+    "/__proofpass/dashboard",
+  ]);
+
+  // Every request except the console's own polling is measured: the wrapper opens a telemetry
+  // context, logEvent() tags it with the gate's decision, and the response's final status closes it.
+  const handler = (req, res) => {
+    const rawUrl = String(req.url ?? "/");
+    const qIdx = rawUrl.indexOf("?");
+    const rawPath = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+    if (CONSOLE_PATHS.has(rawPath)) return innerHandler(req, res);
+    let ctx = null;
+    try {
+      const trusted = trustFor(req);
+      const ip = clientIp(req, trusted);
+      const geo = resolveGeo(req, ip, trusted, geoLookup);
+      const bot = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trusted });
+      const rawHost = Array.isArray(req.headers.host) ? "" : String(req.headers.host ?? "");
+      ctx = telemetry.begin({
+        ip,
+        prefix: clientIpPrefix(req, trusted),
+        country: geo.country,
+        lat: geo.lat,
+        lon: geo.lon,
+        city: geo.city,
+        method: String(req.method ?? "GET").slice(0, 12),
+        host: rawHost.slice(0, 120).toLowerCase(),
+        path: rawPath.slice(0, 300),
+        query: qIdx === -1 ? "" : rawUrl.slice(qIdx, qIdx + 300),
+        ua: String(req.headers["user-agent"] ?? "").slice(0, 300),
+        bot: {
+          class: bot.tierOffset >= 2 ? "automated" : bot.tierOffset === 1 ? "suspicious" : "likely_human",
+          signals: bot.signals,
+          ja4: bot.ja4,
+        },
+        synthetic: isSyntheticRequest(req),
+      });
+      const live = ctx;
+      res.once("finish", () => telemetry.finish(live, res.statusCode));
+      res.once("close", () => {
+        if (live.done) return;
+        if (!live.outcome) live.outcome = "error";
+        telemetry.finish(live, res.headersSent ? res.statusCode : 499);
+      });
+    } catch {
+      ctx = null;
+    }
+    return ctx ? reqStore.run(ctx, () => innerHandler(req, res)) : innerHandler(req, res);
+  };
+
+  function topRatePrefixes(nowSec, limit = 12) {
+    const rows = [];
+    for (const [prefix, b] of prefixBuckets) {
+      if (nowSec - b.windowStart >= 60) continue;
+      rows.push({
+        prefix,
+        requests: b.count,
+        unpaid: b.unpaidCount,
+        tier: b.unpaidCount > 120 ? 2 : b.unpaidCount > 30 ? 1 : 0,
+        limited: b.unpaidCount >= activeMaxReqPerMin,
+      });
+    }
+    return rows.sort((a, b) => b.unpaid - a.unpaid || b.requests - a.requests).slice(0, limit);
+  }
+
+  function publicAccessRule(r) {
+    return { id: r.id, target: r.label, kind: r.kind, action: r.action, note: r.note, hits: r.hits, lastHit: r.lastHit, createdAt: r.createdAt };
+  }
+
+  function buildConsoleView(includePrivate, range) {
+    const nowMs = nowFn();
+    const nowSec = Math.floor(nowMs / 1000);
+    const t = telemetry.snapshot({ range, includePrivate });
+    const tier = currentExpressTier(nowSec);
+    const active = totalActiveSlots();
+    const load = maxOriginConcurrent > 0 ? active / maxOriginConcurrent : 0;
+    const queueDepth = activeQueueWaiters.size;
+    const verSat = maxConcurrentVerifications > 0 ? activeVerifications / maxConcurrentVerifications : 0;
+    const health = load >= 0.98 && queueDepth > 0 ? "unhealthy" : load >= 0.7 || queueDepth > 0 || verSat >= 0.9 ? "under_load" : "healthy";
+    const mem = process.memoryUsage();
+    return {
+      version: PROOFPASS_VERSION,
+      runtime: `node ${process.version}`,
+      now: nowMs,
+      auth: { authenticated: includePrivate, publicLogs: publicLogs === "redacted" ? "redacted" : "off" },
+      demoTraffic: Boolean(demoTraffic),
+      node: {
+        ownerId,
+        listen: `${host}:${port}`,
+        location: nodeLocation,
+        health,
+        load: Math.round(load * 1000) / 1000,
+        startedAt: telemetry.startedAt,
+        uptimeSec: Math.max(0, Math.round((nowMs - telemetry.startedAt) / 1000)),
+        activeOriginSlots: active,
+        maxOriginConcurrent,
+        activeVerifications,
+        maxConcurrentVerifications,
+        ...(includePrivate
+          ? { memory: { rss: mem.rss, heapUsed: mem.heapUsed }, pid: process.pid, platform: `${process.platform}/${process.arch}` }
+          : {}),
+      },
+      gate: {
+        mode: activeMode,
+        enforcement: activeEnforcement,
+        profile,
+        network: "quai:9",
+        baseAmount: String(baseAmount),
+        expressBaseAmount: String(expressBaseAmount),
+        standardTiers: [0, 1, 2].map((n) => standardAmountForSubnetTier(n)),
+        subnetTierThresholds: [30, 120],
+        expressTier: tier,
+        maxExpressTier,
+        expressAmount: expressWorkAmountForTier(tier),
+        channelAmountWei: channelAmountForTier(tier),
+        epochSec,
+        currentEpoch: Math.floor(nowSec / epochSec),
+        epochExpressSettled,
+        targetExpressPerEpoch,
+        passThroughLimit,
+        sessionTtlSec,
+        maxGrantTtlSec,
+        maxNavigationsPerGrant,
+      },
+      waf: {
+        enabled: activeWafEnabled,
+        rules: WAF_RULES.map((r) => ({
+          id: r.id,
+          category: r.category,
+          description: r.description,
+          enabled: !disabledWafRules.has(r.id),
+          hits: t.rules[r.id] ?? 0,
+        })),
+      },
+      rateLimit: {
+        maxReqPerMin: activeMaxReqPerMin,
+        windowSec: 60,
+        activeBuckets: prefixBuckets.size,
+        ...(includePrivate ? { topPrefixes: topRatePrefixes(nowSec) } : {}),
+      },
+      waitingRoom: {
+        surgePolicy,
+        queueDepth,
+        servingSeq: servingQueueSeq,
+        nextSeq: nextQueueSeq,
+        surgeSince: surgeStartedAtSec || 0,
+        queueTicketTtlSec,
+        queueAbandonMs,
+        pools: {
+          shared: { used: sharedSlotsUsed, limit: standardSlotLimit },
+          express: { used: expressDedicatedUsed, limit: resolvedExpressReserve },
+          trusted: { used: trustedDedicatedUsed, limit: resolvedTrustedReserve },
+        },
+      },
+      routes: {
+        origin: originSocket
+          ? { kind: "socket", ...(includePrivate ? { socket: originSocket } : {}) }
+          : originBase
+            ? { kind: "url", ...(includePrivate ? { url: originBase.href } : { host: originBase.host }) }
+            : { kind: typeof customOriginHandler === "function" ? "custom" : "demo" },
+        ...(includePrivate ? { bypassPrefixes: [...activeBypasses] } : {}),
+        bypassCount: activeBypasses.length,
+        interactiveApiPrefixes: [...interactiveApiPrefixes],
+        meteredApiPrefixes: [...meteredApiPrefixes],
+        expressOnlyApi: Boolean(expressOnlyApi),
+        appSessionCookie: appSessionCookie || "",
+      },
+      bots: { verifyGoodBots: Boolean(verifyGoodBots), trustProxyHeaders: Boolean(trustProxyHeaders), uaMarkers: BOT_UA_MARKERS },
+      stratum: {
+        configured: Boolean(stratumUrl),
+        connected: Boolean(stratumSocket && !stratumSocket.destroyed && !stratumSocket.connecting),
+        hasLiveJob: Boolean(liveStratumTemplate),
+        liveShareAmount: liveStratumAmount > 0n ? String(liveStratumAmount) : "",
+        ...(includePrivate && stratumUrl ? { url: stratumUrl } : {}),
+      },
+      payouts: {
+        payTo: resolvedPayTo,
+        autoGeneratedWallet: wallet.autoGenerated,
+        ...(includePrivate && wallet.walletPath ? { walletPath: wallet.walletPath } : {}),
+        hashesSettled: stats.hashesSettled,
+        proofsSettled: stats.proofsSettled,
+        expressSettled: stats.expressSettled,
+        vouchersSettled: stats.vouchersSettled,
+        sharesQueued: stats.sharesQueued,
+        sharesAccepted: stats.sharesAccepted,
+      },
+      accessRules: includePrivate ? accessRules.map(publicAccessRule) : null,
+      accessRuleCount: accessRules.length,
+      flags: {
+        publicStats: Boolean(publicStats),
+        publicDashboard: Boolean(publicDashboard),
+        allowRemoteAdmin: Boolean(allowRemoteAdmin),
+        trustProxyHeaders: Boolean(trustProxyHeaders),
+        verifyGoodBots: Boolean(verifyGoodBots),
+      },
+      telemetry: t,
+      ...(includePrivate ? { fleetPolicy: fleet?.status() ?? null, durableLogs: durableLogs?.status() ?? null } : {}),
+    };
+  }
+
+  function validatedBypass(value) {
+    const bp = typeof value === "string" ? value.trim() : "";
+    const exact = bp.startsWith("=");
+    if (!bp.startsWith("/") && !bp.startsWith("=/")) return null;
+    const normalized = normalizeRequestPath(exact ? bp.slice(1) : bp);
+    if (!normalized || (!exact && normalized === "/") || bp.includes("..") || /\s/.test(bp) || bp.length > 200) return null;
+    return exact ? "=" + normalized : normalized;
+  }
+
+  function prepareFleetPolicy(policy, revision) {
+    const fields = ["enforcement", "mode", "wafEnabled", "maxReqPerMin", "bypassPrefixes", "disabledWafRules", "accessRules"];
+    if (Object.keys(policy).length !== fields.length || !fields.every((key) => Object.hasOwn(policy, key))) {
+      throw new Error("Fleet policy requires all seven supported policy fields");
+    }
+    if (!["always", "adaptive"].includes(policy.mode) || !["observe", "enforce"].includes(policy.enforcement) ||
+        typeof policy.wafEnabled !== "boolean" || !Number.isInteger(policy.maxReqPerMin) ||
+        policy.maxReqPerMin < 4 || policy.maxReqPerMin > 1_000_000) {
+      throw new Error("Invalid fleet mode, enforcement, WAF state, or rate limit");
+    }
+    if (!Array.isArray(policy.bypassPrefixes) || policy.bypassPrefixes.length > 500 ||
+        !Array.isArray(policy.disabledWafRules) || policy.disabledWafRules.length > WAF_RULES.length ||
+        !Array.isArray(policy.accessRules) || policy.accessRules.length > 500) {
+      throw new Error("Invalid fleet bypass, WAF rule, or access rule list");
+    }
+    const bypasses = new Set(policy.bypassPrefixes.map(validatedBypass));
+    if (bypasses.has(null) || policy.disabledWafRules.some((id) => !WAF_RULES.some((rule) => rule.id === id))) {
+      throw new Error("Invalid fleet bypass prefix or WAF rule ID");
+    }
+    const targets = new Set();
+    const rules = policy.accessRules.map((entry) => {
+      const parsed = typeof entry?.target === "string" && parseAccessRuleTarget(entry.target);
+      if (!parsed || !["allow", "block"].includes(entry.action) || targets.has(parsed.label) ||
+          (entry.note !== undefined && typeof entry.note !== "string")) throw new Error("Invalid or duplicate fleet access rule");
+      targets.add(parsed.label);
+      return { ...parsed, action: entry.action, note: (entry.note ?? "").replace(/[\u0000-\u001f]/g, "").slice(0, 80) };
+    });
+    return () => {
+      activeEnforcement = policy.enforcement;
+      activeMode = policy.mode;
+      stats.mode = policy.mode;
+      activeWafEnabled = policy.wafEnabled;
+      activeMaxReqPerMin = policy.maxReqPerMin;
+      activeBypasses.splice(0, activeBypasses.length, ...bypasses);
+      disabledWafRules.clear();
+      for (const id of policy.disabledWafRules) disabledWafRules.add(id);
+      const previous = new Map(accessRules.map((rule) => [rule.label, rule]));
+      accessRules.splice(0, accessRules.length, ...rules.map((rule) => {
+        const old = previous.get(rule.label);
+        return old?.action === rule.action
+          ? { ...old, note: rule.note }
+          : { ...rule, id: nextAccessRuleId++, hits: 0, lastHit: 0, createdAt: nowFn() };
+      }));
+      telemetry.audit({ action: "fleet_policy", detail: "Applied revision " + revision, actor: "fleet" });
+    };
+  }
+
+  // Admin commands are validated as a whole before any of them is applied, so a rejected
+  // request never leaves the policy half-changed. Every applied change lands in the audit log.
+  function applyAdminCommand(cmd, actor) {
+    const fail = (status, error) => ({ status, body: { error } });
+    const ops = [];
+    const audits = [];
+
+    if (fleet && ["enforcement", "mode", "addBypass", "removeBypass", "wafEnabled", "wafRule", "maxReqPerMin",
+      "addAccessRule", "removeAccessRule"].some((key) => cmd[key] !== undefined)) return fail(409, "fleet_managed_policy");
+
+    if (cmd.enforcement !== undefined) {
+      if (cmd.enforcement !== "observe" && cmd.enforcement !== "enforce") return fail(400, "invalid_enforcement");
+      ops.push(() => {
+        if (activeEnforcement !== cmd.enforcement) audits.push(["enforcement", `${activeEnforcement} → ${cmd.enforcement}`]);
+        activeEnforcement = cmd.enforcement;
+      });
+    }
+    if (cmd.mode !== undefined) {
+      if (cmd.mode !== "always" && cmd.mode !== "adaptive") return fail(400, "invalid_mode");
+      ops.push(() => {
+        if (activeMode !== cmd.mode) audits.push(["gate_mode", `${activeMode} → ${cmd.mode}`]);
+        activeMode = cmd.mode;
+        stats.mode = cmd.mode;
+      });
+    }
+    if (cmd.addBypass !== undefined) {
+      const bp = String(cmd.addBypass ?? "").trim();
+      if (!bp.startsWith("/") && !bp.startsWith("=/")) return fail(400, "invalid_bypass_prefix");
+      const cleanBp = validatedBypass(bp);
+      if (!cleanBp) return fail(400, "root_or_traversal_bypass_forbidden");
+      if (!activeBypasses.includes(cleanBp) && activeBypasses.length >= 500) return fail(400, "too_many_bypass_prefixes");
+      ops.push(() => {
+        if (!activeBypasses.includes(cleanBp)) {
+          activeBypasses.push(cleanBp);
+          audits.push(["bypass_added", cleanBp]);
+        }
+      });
+    }
+    if (cmd.removeBypass !== undefined) {
+      const rb = String(cmd.removeBypass ?? "");
+      if (!activeBypasses.includes(rb)) return fail(404, "bypass_not_found");
+      ops.push(() => {
+        const idx = activeBypasses.indexOf(rb);
+        if (idx !== -1) {
+          activeBypasses.splice(idx, 1);
+          audits.push(["bypass_removed", rb]);
+        }
+      });
+    }
+    if (cmd.wafEnabled !== undefined) {
+      if (typeof cmd.wafEnabled !== "boolean") return fail(400, "invalid_waf_enabled");
+      ops.push(() => {
+        if (activeWafEnabled !== cmd.wafEnabled) audits.push(["waf", cmd.wafEnabled ? "enabled" : "disabled"]);
+        activeWafEnabled = cmd.wafEnabled;
+      });
+    }
+    if (cmd.wafRule !== undefined) {
+      const id = String(cmd.wafRule?.id ?? "");
+      if (!WAF_RULES.some((r) => r.id === id) || typeof cmd.wafRule?.enabled !== "boolean") return fail(400, "invalid_waf_rule");
+      ops.push(() => {
+        const was = !disabledWafRules.has(id);
+        if (cmd.wafRule.enabled) disabledWafRules.delete(id);
+        else disabledWafRules.add(id);
+        if (was !== cmd.wafRule.enabled) audits.push(["waf_rule", `${id} ${cmd.wafRule.enabled ? "enabled" : "disabled"}`]);
+      });
+    }
+    if (cmd.maxReqPerMin !== undefined) {
+      const n = Number(cmd.maxReqPerMin);
+      if (!Number.isInteger(n) || n < 4 || n > 1_000_000) return fail(400, "invalid_max_req_per_min");
+      ops.push(() => {
+        if (activeMaxReqPerMin !== n) audits.push(["rate_limit", `${activeMaxReqPerMin} → ${n} unpaid req/min per prefix`]);
+        activeMaxReqPerMin = n;
+      });
+    }
+    if (cmd.addAccessRule !== undefined) {
+      const spec = cmd.addAccessRule ?? {};
+      const parsed = parseAccessRuleTarget(spec.target);
+      if (!parsed) return fail(400, "invalid_access_rule_target");
+      if (spec.action !== "block" && spec.action !== "allow") return fail(400, "invalid_access_rule_action");
+      if (accessRules.length >= 500) return fail(400, "too_many_access_rules");
+      if (accessRules.some((r) => r.label === parsed.label && r.action === spec.action)) return fail(409, "access_rule_exists");
+      const note = String(spec.note ?? "").replace(/[\u0000-\u001f]/g, "").slice(0, 80);
+      ops.push(() => {
+        accessRules.push({ ...parsed, id: nextAccessRuleId++, action: spec.action, note, hits: 0, lastHit: 0, createdAt: nowFn() });
+        audits.push(["access_rule_added", `${spec.action} ${parsed.label}${note ? ` (${note})` : ""}`]);
+      });
+    }
+    if (cmd.removeAccessRule !== undefined) {
+      const id = Number(cmd.removeAccessRule);
+      if (!accessRules.some((r) => r.id === id)) return fail(404, "access_rule_not_found");
+      ops.push(() => {
+        const idx = accessRules.findIndex((r) => r.id === id);
+        if (idx !== -1) {
+          const [r] = accessRules.splice(idx, 1);
+          audits.push(["access_rule_removed", `${r.action} ${r.label}`]);
+        }
+      });
+    }
+    if (cmd.location !== undefined) {
+      const loc = cmd.location === null ? null : sanitizeLocation(cmd.location);
+      if (cmd.location !== null && !loc) return fail(400, "invalid_location");
+      ops.push(() => {
+        nodeLocation = loc;
+        audits.push(["node_location", loc ? `${loc.label || "unnamed"} (${loc.lat}, ${loc.lon})` : "cleared"]);
+      });
+    }
+    if (cmd.resetTelemetry !== undefined) {
+      if (cmd.resetTelemetry !== true) return fail(400, "invalid_reset_telemetry");
+      ops.push(() => {
+        telemetry.reset();
+        audits.push(["telemetry_reset", "charts, top lists and request logs cleared"]);
+      });
+    }
+    let wafTest = null;
+    if (cmd.wafTest !== undefined) {
+      const url = String(cmd.wafTest?.url ?? "").slice(0, 4096);
+      const ua = String(cmd.wafTest?.ua ?? "").slice(0, 1024);
+      const body = String(cmd.wafTest?.body ?? "").slice(0, 32768);
+      const all = inspectWaf(url, ua, body);
+      const live = inspectWaf(url, ua, body, disabledWafRules);
+      wafTest = { matchedRule: all.ruleId, blocked: activeWafEnabled && live.blocked, ruleEnabled: all.blocked ? !disabledWafRules.has(all.ruleId) : null };
+    }
+    let classify = null;
+    if (cmd.classifyPath !== undefined) {
+      const norm = normalizeRequestPath(String(cmd.classifyPath ?? "").split("?")[0]);
+      if (!norm) return fail(400, "invalid_path");
+      const bypass = activeBypasses.find((p) => (p.startsWith("=") ? norm === p.slice(1) : norm.startsWith(p))) ?? "";
+      classify = { path: norm, routeClass: classifyRoute(norm), bypass };
+    }
+
+    for (const op of ops) op();
+    for (const [action, detail] of audits) telemetry.audit({ action, detail, actor });
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        enforcement: activeEnforcement,
+        mode: activeMode,
+        bypassPrefixes: activeBypasses,
+        wafEnabled: activeWafEnabled,
+        disabledWafRules: [...disabledWafRules],
+        maxReqPerMin: activeMaxReqPerMin,
+        accessRules: accessRules.map(publicAccessRule),
+        location: nodeLocation,
+        ...(wafTest ? { wafTest } : {}),
+        ...(classify ? { classify } : {}),
+      },
+    };
+  }
+
+  return {
+    handler,
+    payTo: resolvedPayTo,
+    walletPrivateKey: wallet.privateKey,
+    walletPath: wallet.walletPath,
+    autoGeneratedWallet: wallet.autoGenerated,
+    adminToken: resolvedAdminToken,
+    stats,
+    startFleetPolicy: () => fleet?.start(),
+    simulateStateLoss,
+    mintFastLaneVoucher,
+    mintAppSessionAssertion: (sub, aud = `${host}:${port}`, ttlSec = 600) =>
+      signAppSessionAssertion(appSessionSecret, {
+        sub,
+        aud,
+        nowSec: Math.floor(nowFn() / 1000),
+        ttlSec,
+      }),
+    close: async () => {
+      stratumSocket?.destroy();
+      await Promise.all([fleet?.close(), durableLogs?.close()]);
+    },
+  };
+}
+
+export async function startProofPassServer(options = {}) {
+  const host = options.host ?? process.env.PROOFPASS_HOST ?? "127.0.0.1";
+  const port = Number(options.port ?? process.env.PROOFPASS_PORT ?? 8788);
+  const instance = createProofPassHandler({ ...options, host, port });
+  const server = http.createServer(instance.handler);
+  try {
+    await instance.startFleetPolicy();
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, host, resolve);
+    });
+  } catch (error) {
+    await instance.close();
+    throw error;
+  }
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  return {
+    ...instance,
+    url: `http://${host}:${actualPort}`,
+    mintAppSessionAssertion: (sub, aud = `${host}:${actualPort}`, ttlSec = 600) =>
+      instance.mintAppSessionAssertion(sub, aud, ttlSec),
+    async close() {
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      });
+      await instance.close();
+    },
+  };
+}
