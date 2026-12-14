@@ -1,0 +1,92 @@
+{
+  "transport": "in-process production HTTP handler",
+  "profile": "quai/scrypt-v1",
+  "voucherSettlement": "local-hmac simulation",
+  "node": "v24.22.1",
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
+  "source": "proofpass",
+  "gatewaySourceSha256": "c77c6cd3c573492d205a4e7b1c5818e11b8be31c9c067358034b8325b7ba7768",
+  "clientSourceSha256": "2b9d1b85f015cf69f3ead2df77fb9698415f191f621f806347ce27ee041c81be",
+  "independentGateways": {
+    "meteredWorkTargets": [
+      32,
+      64
+    ],
+    "freshProofsAccepted": 2,
+    "sameEdgeReplay": 402,
+    "otherEdgeRetry": 402
+  },
+  "http1Fixture": {
+    "challengeBytes": 27043,
+    "bodyBytes": 23855,
+    "offerBytes": 3020,
+    "retryBytes": 1538,
+    "grantBytes": 795,
+    "cookieBytes": 330
+  },
+  "standardBrowserAtCapacity": {
+    "status": 503,
+    "settledWhileQueued": true,
+    "sdkSettledCallbacksWhileQueued": 1,
+    "queueDepthBeforeRetry": 1,
+    "queueDepthAfterRetry": 0,
+    "retryWith": "grant and queue cookies",
+    "recovery": null,
+    "elapsedSeconds": 0,
+    "retryStatus": 200,
+    "totalSettlements": 1
+  },
+  "meteredApiAtCapacity": {
+    "status": 503,
+    "settledWhileQueued": false,
+    "sdkSettledCallbacksWhileQueued": 0,
+    "queueDepthBeforeRetry": 1,
+    "queueDepthAfterRetry": 0,
+    "retryWith": "same work signature and queue cookie",
+    "recovery": null,
+    "elapsedSeconds": 0,
+    "retryStatus": 200,
+    "totalSettlements": 1
+  },
+  "meteredApiAfterExpiry": {
+    "status": 503,
+    "settledWhileQueued": false,
+    "sdkSettledCallbacksWhileQueued": 0,
+    "queueDepthBeforeRetry": 1,
+    "queueDepthAfterRetry": 1,
+    "retryWith": "same work signature and queue cookie",
+    "recovery": {
+      "refreshedStatus": 200,
+      "depthAfterRefresh": 0
+    },
+    "elapsedSeconds": 21,
+    "retryStatus": 402,
+    "totalSettlements": 1
+  },
+  "simulatedNavigation": {
+    "settlements": 1,
+    "originCalls": [
+      [
+        "GET",
+        "/docs",
+        "application/json"
+      ],
+      [
+        "GET",
+        "/docs",
+        "text/html"
+      ]
+    ]
+  },
+  "voucherRace": {
+    "repetitions": 32,
+    "perRepetition": {
+      "contenders": 8,
+      "initialAccepted": 1,
+      "initialCapacityRejections": 7,
+      "successfulIdenticalRetries": 7,
+      "acceptedVoucherReplay": 402,
+      "peakOriginConcurrency": 1
+    }
+  }
+}

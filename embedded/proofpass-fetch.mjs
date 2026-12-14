@@ -315,7 +315,23 @@ export async function solveWorkOffer(offer, { maxMilliseconds = 15000, workers, 
   });
 }
 
-export async function counterflareFetch(input, init = {}, options = {}) {
+export async function proofPassFetch(input, init = {}, options = {}) {
+  // A queued browser may receive a grant on a 503. A metered 503 may spend nothing.
+  function hasReceipt(response, offer) {
+    try {
+      const receipt = decodeBase64Json(response.headers.get("payment-response"));
+      if (receipt?.success !== true || typeof receipt.transaction !== "string" || !receipt.transaction ||
+          receipt.network !== offer.network || String(receipt.amount) !== String(offer.amount) ||
+          receipt.extra?.lane !== (offer.extra.lane ?? "standard")) return false;
+      return offer.scheme === "channel"
+        ? receipt.asset === offer.asset && receipt.extra.scheme === "channel" &&
+          receipt.extra.ownerId === offer.extra.authorizedPopId
+        : receipt.extra.profile === offer.extra.profile && receipt.extra.jobId === offer.extra.job.id;
+    } catch {
+      return false;
+    }
+  }
+
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const first = await fetchImpl(input, init);
   if (first.status !== 402) return first;
@@ -338,7 +354,7 @@ export async function counterflareFetch(input, init = {}, options = {}) {
       const headers = new Headers(init.headers ?? {});
       headers.set("PAYMENT-SIGNATURE", paymentSignature);
       const paid = await fetchImpl(input, { ...init, headers });
-      options.onSettled?.({
+      if (hasReceipt(paid, fastOffer)) options.onSettled?.({
         scheme: fastOffer.scheme,
         asset: fastOffer.asset,
         amount: fastOffer.amount,
@@ -374,7 +390,7 @@ export async function counterflareFetch(input, init = {}, options = {}) {
   const headers = new Headers(init.headers ?? {});
   headers.set("PAYMENT-SIGNATURE", paymentSignature);
   const paid = await fetchImpl(input, { ...init, headers });
-  options.onSettled?.({
+  if (hasReceipt(paid, offer)) options.onSettled?.({
     scheme: "work",
     lane: offer.extra.lane ?? "standard",
     profile: offer.extra.profile,
@@ -385,4 +401,4 @@ export async function counterflareFetch(input, init = {}, options = {}) {
   return paid;
 }
 
-export const x402Fetch = counterflareFetch;
+export const x402Fetch = proofPassFetch;

@@ -1,72 +1,175 @@
-# Counterflare (v1)
+![ProofPass](brand/wordmark.svg)
 
-**Open-source HTTP `402` self-selecting proof-of-work gate, priority FIFO Waiting Room with Hardware Pass Express bypass, first-party form verifier, and paid-API reverse proxy (Apache-2.0).**
+# ProofPass
 
-Counterflare v1 gives every unauthenticated arrival the same HTTP `402` `accepts` menu—no IP guessing, no CAPTCHAs, and zero phone lockouts:
-1. **Standard Browser Lane (`lane: "standard"`):** Fixed `1,024` H `quai/scrypt-v1` WASM proof (`3.1 KB` solver, `<24 KB` HTML) on a live Quai StratumX block header → mints a paced `x402_access` session. Unpaid floods allocate **0 bytes** of server RAM (stateless HMAC offers) and isolate strictly to the caller's `/24` subnet within a `4×` cap. During genuine origin surges, overflow browsers enter a **priority FIFO Waiting Room** rather than freezing mobile phones on harder puzzles.
-2. **Express Hardware Pass Lane (`lane: "express"`):** Share-grade `quai/scrypt-v1` / `quai/sha256d-v1` work solved via a `$99` desk miner or opt-in, explicitly paired local bridge (`npx counterflare miner` on `http://127.0.0.1:8402` with terminal `pairingToken`, no wildcard CORS, Chrome Local Network Access support, and a global compute budget) → **skips the Waiting Room and session pacing**, submits qualifying shares live to Quai StratumX, and scales dynamically via EIP-1559 utilization so ASICs bid against ASICs, never against phones.
-3. **Express Local-HMAC Voucher Simulation Lane (`scheme: "channel"`, `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`):** Single-process local-HMAC voucher simulation (`settlementMode: "local-hmac-simulation"`, `onChainFunded: false`) with atomic slot acquisition before settlement for testing pricing and replay; funded on-chain `QUAI` / `Qi` escrow and redemption is **Roadmap**.
+**Make bots work. Let visitors pass.**
 
----
+[WordPress plugin](wordpress/README.md) · [Site](https://proofpass.org) · [Working paper](research/proofpass-paper.pdf) · [Release profile](docs/spec-alignment.md) · [Roadmap](docs/roadmap.md)
 
-## Implementation Status (v1 Built vs. Roadmap)
+## Choose an installation
 
-| Module / Capability | Status | What Ships in v1 vs. Scope Notes |
-|---|---|---|
-| **Stateless HTTP `402` Gate & `<24 KB` Interstitial** | **Built (v1)** | Node.js (`src/server.mjs`) & Go (`internal/proxy`), `0 B` server RAM per unpaid `402` (HMAC offer tokens), `3,104 B` WASM solver, OpenGraph `<meta>` preservation on `402` HTML, and iOS Lockdown Mode / no-WASM delayed-ticket fallback (`/__counterflare/no-wasm`). |
-| **Atomic 3-Pool Capacity & Verified App Sessions** | **Built (v1)** | Origin slots are acquired atomically *before* proof/voucher settlement and held through forwarding across 3 separate pools (`standard`, `express`, and `trusted`). App-session priority requires an HMAC-verified `appSessionCookie` (`appSessionSecret` &ge; 32 bytes checking `sub`, `aud`, `exp`) or trusted upstream `X-Counterflare-Verified-Session`. |
-| **Priority FIFO Waiting Room + Express Cut-the-Line** | **Built (v1)** | Server-enforced `x402_queue` ticket TTL (`iat`/`exp`), one-time admission (`jti` replay set + cookie clear + strict `seq === servingCursor`), abandoned head-of-line eviction, `Permissions-Policy: local-network-access=(self)`, and opt-in paired `127.0.0.1:8402` Hardware Pass bypass UI. |
-| **Local Hardware Pass Bridge (`npx counterflare miner`)** | **Built (v1)** | Opt-in `http://127.0.0.1:8402` daemon (`src/miner-bridge.mjs`): no wildcard CORS, requires explicit HTTPS/loopback origin pairing via terminal `pairingToken` (`POST /pair`) or `--allow-origin`, single-flight lock, and global compute budget (`maxGlobalHashesPerMin` / `maxGlobalSolvesPerMin`). |
-| **Live Quai StratumX Client & Cyprus-1 Keygen** | **Built (v1)** | Full TCP `mining.subscribe` / `authorize` / `set_difficulty` / `set_target` / `notify` / `submit` in both Node and Go, plus spendable `secp256k1` + `Keccak-256` Cyprus-1 keypair persistence (`.counterflare-wallet.json`, `0600`). |
-| **Configurable Route Classes & Paid APIs** | **Built (v1)** | `public_static`, `interactive_app` (HTML + SPA JSON routes), and `metered_api` (`/api/*`) + `@counterflare/fetch` SDK + FCrDNS verified search-bot pass-through. |
-| **Form Widget (`<counterflare-verify>`)** | **Built (v1)** | First-party Web Component (`@counterflare/widget`) minting atomic single-use `x402_verify` tokens. |
-| **Post-Gate Pattern Filter (WAF Lite)** | **Built (v1 Lite)** | 5 normalized SQLi, XSS, LFI, RCE, and SSRF rules running strictly *after* `402` admission (lightweight filter, not full Coraza CRS). |
-| **Fast-Lane `channel` Vouchers** | **Built (v1 Local-HMAC Sim)** | Public offers explicitly advertise `network: "local-hmac"`, `asset: "QUAI-LOCAL-VOUCHER"`, `settlementMode: "local-hmac-simulation"`, `onChainFunded: false`. Funded on-chain `BandwidthEscrow` / `Qi` redemption is **Roadmap**. |
-| **Auto-TLS & HTTP/3 (`caddy/`)** | **Built (Caddy v2)** | Standalone `caddy/go.mod` submodule + multi-stage `Dockerfile` (`xcaddy`) with Let's Encrypt TLS 1.3, HTTP/3, and `425` `0-RTT` replay guard. |
-| **Admin Console** | **Built (v1)** | Single-file console at `/__counterflare/dashboard`: overview with a dotted globe of request sources, analytics, live access / attack / audit logs, WAF rule toggles + payload tester, rate limits, bot signals, IP/CIDR/country access rules, waiting room, routes & bypass, payouts, and integration snippets. Backed by bounded in-memory telemetry (1-minute buckets for 24 h, HyperLogLog unique IPs, ring-buffer logs) in the Node runtime. |
-| **Multi-ASN Anycast, 2-Hop Tunnels & Slashable CDN** | **Roadmap** | Architectural specification (`DECENTRALIZED-CLOUDFLARE.md`); not yet deployed. L3/L4 volumetric capacity in v1 depends on your host's upstream network. |
+| Goal | Start here |
+|---|---|
+| Protect standard WordPress forms | Build the [plugin ZIP](wordpress/README.md). Run in Observe mode on staging. No server process, external account or DNS change is required. |
+| Admit browsers before the application or meter API calls | Run the gateway demo below. Use a single authoritative gateway for each replay and capacity budget. |
+| Integrate with a framework | Explore [Express](packages/express), [Next.js](packages/next), [Workers](packages/cloudflare), [fetch](packages/fetch) and [the form widget](packages/widget). These are source packages. |
+| Reproduce the admission study | Run `node research/admission-check.mjs` and compare [the recorded results](research/admission-results.json). |
 
----
+This is a developer preview. Browser work adds a cost to requests. It cannot establish identity or provide network bandwidth. Hosting, independent DNS and funded channels remain research and engineering work.
+
+## Gateway
+
+ProofPass is a self-hosted HTTP reverse proxy that uses proof of work to admit browsers and API clients. It includes a browser challenge, waiting room, opt-in Hardware Pass bridge, first-party form verifier, and an operator console.
+
+![ProofPass Console Overview with synthetic traffic, request outcomes, and source countries](docs/console-overview.png)
+
+[Quickstart](#quickstart) · [Protect an origin](#protect-an-origin) · [Run multiple gateways](#run-multiple-gateways) · [Console API](#console-api)
 
 ## Quickstart
 
+With Node.js 22 or newer, run this from the directory containing this README.
+
 ```sh
-npm run build
 npm run demo
-# Protected demo site:    http://127.0.0.1:8788/
-# Admin console:          http://127.0.0.1:8788/__counterflare/dashboard (loopback only)
-# Signed-in console link: printed in the terminal (…/dashboard#token=<admin token>)
-
-# Optional — run the local Hardware Pass / desk-miner bridge on 127.0.0.1:8402:
-node ./bin/counterflare.mjs miner
 ```
 
-### Admin console
+Open [the protected site](http://127.0.0.1:8788/) and then open the signed-in dashboard link shown in the terminal. The dashboard lives at `/__proofpass/dashboard` and by default is served to loopback clients. Its sign-in link stores the token in that tab and removes the URL fragment after use.
 
-Open the signed-in link the demo prints. The `#token=` fragment never reaches the server: the console moves it into this tab's session storage and removes it from the URL. You can also paste the token from **Sign in**.
+The demo sends synthetic browsers, bots, and API requests through the gateway. These events carry a `synthetic` tag in the logs. Use `npm run demo -- --no-traffic` for a quiet node or `npm run demo -- --traffic-rate 1` for a lighter traffic feed. With `--location "50.11,8.68,Frankfurt"`, the node appears on the Overview globe.
 
-The demo also starts **synthetic traffic**, so the console has something to show. A background worker sends real requests through the gate from addresses in `198.18.0.0/15` (reserved for benchmarking), labelled with ~50 countries. The mix is browsers that solve the proof and browse on a session, AI agents paying per call (some with vouchers), scrapers that never pay, AI crawlers, WAF probes, proof replays, and a burst from one /24 every few minutes. Each of these requests is tagged `synthetic` in the logs and can be filtered out. They are trusted only because they come from loopback with a per-process token. Real clients can't forge their IP or country this way.
+<details>
+<summary>View synthetic security events</summary>
+
+![ProofPass synthetic security events](docs/console-attacks.png)
+
+</details>
+
+## Protect an origin
 
 ```sh
-npm run demo -- --no-traffic            # a quiet node, only your own requests
-npm run demo -- --traffic-rate 1        # fewer synthetic visitors per second (default 3); they solve real proofs, so this costs CPU
-npm run demo -- --location "50.11,8.68,Frankfurt"   # pin this node on the globe (or COUNTERFLARE_LOCATION)
+npm start -- --origin http://127.0.0.1:3000 --enforcement observe
 ```
 
-Countries come only from trusted edge headers (`CF-IPCountry`, `X-Vercel-IP-Country`, `CloudFront-Viewer-Country`, …), and only with `--trust-proxy-headers`, or from a `geoLookup` you pass to `createCounterflareHandler`. Without either, traffic shows as *Local network* or *Unknown*.
+**Observe** mode lets you see what the admission gate would do while forwarding those requests. **Enforce** mode requires eligible requests to clear admission. Use `--mode always` for regular gate enforcement or `--mode adaptive` to activate challenges under the configured load policy. Only use `--trust-proxy-headers` behind a proxy you control that replaces client-supplied forwarding headers.
 
-Policy changes made in the console apply immediately and are recorded in the audit trail. They live in memory, so use **Settings → Export running config** to carry them into your startup flags. Telemetry and logs are also in memory and bounded: per-minute buckets for 24 hours, plus the last 2,000 requests and 1,000 security events.
+| Capability | Where to start |
+|---|---|
+| Browser sessions | Serve the built-in interstitial. Browsers solve the WASM challenge and receive a paced session. A delayed ticket is available when WASM is disabled. |
+| Metered APIs | Use [`@proofpass/fetch`](packages/fetch) to handle a 402 offer and retry with proof. The default metered prefix is `/api/`. |
+| Hardware Pass | Run `node bin/proofpass.mjs miner` and explicitly pair the local bridge with your site. Add `--stratum tcp://host:3334` to the gateway to submit qualifying shares. |
+| Forms | Use [`@proofpass/widget`](packages/widget) for a first-party challenge and verify the single-use token server-side. |
+| Request filtering | Configure bypass paths, access rules, subnet rate limits, and the built-in post-admission pattern filter in the console. |
+| TLS and HTTP/3 | See [the Caddy configuration](Caddyfile.example) and [the Go gateway](cmd/proofpass). |
 
-The console's API is open to scripts too:
+The demo's local HMAC vouchers simulate payment-channel admission. Funded channel settlement and global anycast are specified in the [network roadmap](docs/roadmap.md).
 
-| Endpoint | Auth | Returns |
-|---|---|---|
-| `GET /__counterflare/stats?view=console&range=30m\|1h\|6h\|24h` | Bearer token (or `publicStats`) | Counters plus the full console view: gate, WAF, rate limits, waiting room, routes, payouts, node and telemetry |
-| `GET /__counterflare/logs?type=access\|security\|audit&q=&country=&outcome=&status=&severity=&synthetic=hide\|only&before=&after=&limit=` | Bearer token (or `publicLogs: "redacted"` for access/security with IPs cut to /16) | Newest-first log entries with cursor paging |
-| `POST /__counterflare/admin` | Bearer token, loopback only unless the handler is created with `allowRemoteAdmin: true` | `enforcement`, `mode`, `addBypass`/`removeBypass`, `wafEnabled`, `wafRule`, `maxReqPerMin`, `addAccessRule`/`removeAccessRule`, `location`, `resetTelemetry`, plus read-only `wafTest` and `classifyPath` |
+## Local configuration
 
-The console source lives in `ui/` (`console.html`, `console.css`, `js/NN-*.js`). `npm run build` (or `node scripts/build-console.mjs` alone) inlines it into `embedded/dashboard.html`, which the Node runtime serves, and `internal/dashboard/console.html`, which the Go runtime embeds. The Go runtime serves the same console, but it doesn't report telemetry yet, so only basic counters are shown there. The globe's country raster comes from Natural Earth via `world-atlas` and can be regenerated with `scripts/gen-geo-dots.mjs`.
+When the Node CLI creates a payout key it writes `.proofpass-wallet.json`. Keep wallet files, secrets, log files and signed policy state outside public directories and release archives. Set `--pay-to` for an existing address or `--wallet-file` to point to an existing private key file. Using a local job does not pay a mining reward.
 
-## License
+For Docker, build from this checkout with `docker build -t proofpass:local .`. The Caddy example accepts `PROOFPASS_DOMAIN`, `PROOFPASS_ORIGIN_URL`, `PROOFPASS_PAY_TO` and `PROOFPASS_ENFORCEMENT`. Persist `/data` and point Caddy at a reachable application origin. The example starts in Observe.
 
-Apache-2.0 (`LICENSE`).
+## Run multiple gateways
+
+The following options are for the Node gateway. Each gateway verifies admissions and handles queue capacity locally.
+
+### Roll out a signed policy
+
+Use an Ed25519 signing key and a static HTTPS publisher. Give each gateway the public key and a persistent cache file in a directory it owns.
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out fleet-private.pem
+openssl pkey -in fleet-private.pem -pubout -out fleet-public.pem
+```
+
+Save a complete policy as `fleet.json`.
+
+```json
+{
+  "fleet": "storefront",
+  "revision": 1,
+  "policy": {
+    "enforcement": "observe",
+    "mode": "always",
+    "wafEnabled": true,
+    "maxReqPerMin": 240,
+    "bypassPrefixes": ["/assets/", "=/health"],
+    "disabledWafRules": [],
+    "accessRules": []
+  }
+}
+```
+
+An access rule has a `target` containing an IP address, CIDR, or two-letter country code, an `action` of `allow` or `block`, and an optional `note`. A bypass starting with `=` matches one path exactly. Other bypasses use a prefix.
+
+```sh
+node bin/proofpass.mjs sign-policy \
+  --policy-source fleet.json --policy-private-key fleet-private.pem > policy.json
+```
+
+Publish only `policy.json` at your HTTPS URL. Start each gateway with the corresponding key and a cache path unique to that process.
+
+```sh
+mkdir -p state
+npm start -- --origin http://127.0.0.1:3000 \
+  --policy-url https://policy.example.net/storefront/policy.json \
+  --policy-fleet storefront --policy-public-key fleet-public.pem \
+  --policy-state-file ./state/policy.json
+```
+
+Nodes poll every 30 seconds and apply a complete revision at once. On a first boot the publisher must return a valid signed policy. A node with a valid cache can restart during a publisher outage. Increase `revision` whenever content changes, including when restoring older settings. Fleet-managed controls are edited in the signed policy. The remaining local console controls are available as usual.
+
+### Keep a durable log
+
+Add `--log-dir ./state/logs` to retain access, security, and audit events as JSON Lines. The gateway rotates up to five files of 16 MiB each. Allocate one directory per process. Raw client IPs, query strings, user agents, and JA4 values are omitted from the files. Paths and policy audit details are retained.
+
+```sh
+tail -F ./state/logs/proofpass.jsonl
+```
+
+The console continues to display its in-memory window. Console **Settings** and the authenticated stats response show the policy revision and the disk log writer's pending, written, and dropped counts.
+
+### Connect a private origin
+
+Run the HTTP origin on `127.0.0.1:3000` on the private host. On the gateway host, give the gateway process and the SSH tunnel account access to a private directory for the socket, such as `/run/proofpass`. The simplest setup runs both under the same dedicated user. Configure OpenSSH to permit remote Unix-socket forwarding for that account and pin the gateway host key on the origin. [OpenSSH server options](https://man.openbsd.org/sshd_config#AllowStreamLocalForwarding)
+
+On the **origin host**, establish the outbound tunnel to the gateway.
+
+```sh
+node bin/proofpass.mjs connect-origin --ssh-host tunnel@edge.example.net \
+  --origin-socket /run/proofpass/origin.sock --origin-port 3000
+```
+
+On the **gateway host**, test and use the same socket.
+
+```sh
+node bin/proofpass.mjs check --origin-socket /run/proofpass/origin.sock
+npm start -- --origin-socket /run/proofpass/origin.sock
+```
+
+Run the tunnel under a service supervisor to reconnect on failure. Set `StreamLocalBindUnlink yes` for the dedicated SSH account if a stale socket at that private path should be replaced on reconnect. The gateway returns HTTP 502 when the socket is unavailable. [OpenSSH remote forwarding](https://man.openbsd.org/ssh.1#R) · [Socket replacement behavior](https://man.openbsd.org/sshd_config#StreamLocalBindUnlink)
+
+## Console API
+
+Use the admin bearer token printed at startup. Remote access to the console can be provided through a loopback SSH port forward.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /__proofpass/stats?view=console&range=1h` | Traffic, outcomes, gate and waiting-room counters, node health, policy and logging status. Ranges are `30m`, `1h`, `6h`, and `24h`. |
+| `GET /__proofpass/logs?type=security&limit=50` | Cursor-paged access, security, or audit events. Filter by country, outcome, status, severity, and synthetic traffic. |
+| `POST /__proofpass/admin` | Apply local configuration, test a WAF pattern, or classify a path. Requires a loopback connection unless the handler explicitly enables remote administration. |
+
+The Node console keeps 24 hours of rolled-up telemetry and a recent window of 2,000 access entries and 1,000 security events by default. Local console policy changes are in memory and audited. Use **Settings → Export running config** to save a JSON copy of the active settings.
+
+Console source is in [`ui/`](ui). Run `node scripts/build-console.mjs` to embed it in the Node and Go runtimes. The Go gateway reports basic counters in the same console.
+
+```sh
+npm test
+go test ./...
+cargo test --workspace
+```
+
+Browser tests require Playwright and Chromium. The focused tests in `test/operations.test.mjs`, `test/receipt.test.mjs` and `test/wordpress.test.mjs` run without external services. See [WordPress checks](wordpress/README.md#acceptance-checks) for PHP and database validation.
+
+The gateway and shared solver are [Apache-2.0](LICENSE). The WordPress plugin is [GPL-3.0-or-later](wordpress/proofpass/LICENSE).

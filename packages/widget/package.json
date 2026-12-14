@@ -1,7 +1,7 @@
 {
-  "name": "@counterflare/widget",
+  "name": "@proofpass/widget",
   "version": "0.1.0",
-  "description": "First-party <counterflare-verify> Turnstile replacement form widget + server token verification helper.",
+  "description": "First-party <proofpass-verify> Turnstile replacement form widget + server token verification helper.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",

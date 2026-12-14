@@ -1,4 +1,4 @@
-// Counterflare console telemetry: bounded-memory traffic analytics for the admin console.
+// ProofPass console telemetry: bounded-memory traffic analytics for the admin console.
 //
 // Everything here is fixed-size so a flood of unique IPs, paths or hosts can never grow memory:
 //   - a 24h ring of per-minute counters (time series),
@@ -14,7 +14,7 @@ const SLICE_SEC = 600;
 const SLICES = 144;
 
 export const OUTCOMES = ["passed", "settled", "observed", "challenged", "queued", "rate_limited", "blocked", "error"];
-const SERIES_FIELDS = [...OUTCOMES, "total", "s2", "s3", "s4", "s5", "latSum", "latN", "latMax"];
+const SERIES_FIELDS = [...OUTCOMES, "total", "s2", "s3", "s4", "s5", "latSum", "latN", "latMax", "synthetic"];
 
 export const RANGES = { "30m": 30, "1h": 60, "6h": 360, "24h": 1440 };
 
@@ -164,7 +164,6 @@ function emptySlice(start) {
     signals: Object.create(null),
     security: Object.create(null),
     rules: Object.create(null),
-    synthetic: 0,
   };
 }
 
@@ -172,7 +171,7 @@ function bump(obj, key, n = 1) {
   obj[key] = (obj[key] ?? 0) + n;
 }
 
-export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, securityLogSize = 1000, auditSize = 200, geoPointCap = 400 } = {}) {
+export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, securityLogSize = 1000, auditSize = 200, geoPointCap = 400, onLog } = {}) {
   const startedAt = nowFn();
   const series = Object.fromEntries(SERIES_FIELDS.map((f) => [f, new Float64Array(MINUTES)]));
   const minuteStamp = new Int32Array(MINUTES).fill(-1);
@@ -256,6 +255,7 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
 
     const mi = minuteSlot(min);
     series.total[mi]++;
+    if (ctx.synthetic) series.synthetic[mi]++;
     series[outcome][mi]++;
     const sc = status >= 500 ? "s5" : status >= 400 ? "s4" : status >= 300 ? "s3" : "s2";
     series[sc][mi]++;
@@ -286,7 +286,6 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
       bump(sl.bots, ctx.bot.class);
       for (const s of ctx.bot.signals ?? []) bump(sl.signals, s);
     }
-    if (ctx.synthetic) sl.synthetic++;
 
     top.paths.add(ctx.path);
     top.hosts.add(ctx.host);
@@ -332,6 +331,7 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
       synthetic: Boolean(ctx.synthetic),
     };
     pushRing(accessLog, rec, logSize);
+    onLog?.("access", rec);
 
     const sec2 = securityAction(ctx, status);
     if (sec2) {
@@ -339,16 +339,16 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
       bump(sl.security, category);
       const rule = sec2 === "waf_block" || sec2 === "access_rule_block" ? ctx.detail : "";
       if (rule) bump(sl.rules, rule);
-      pushRing(securityLog, { ...rec, category, severity, rule, kind: sec2 }, securityLogSize);
+      const event = { ...rec, category, severity, rule, kind: sec2 };
+      pushRing(securityLog, event, securityLogSize);
+      onLog?.("security", event);
     }
   }
 
   function audit({ action, detail = "", actor = "" }) {
-    pushRing(
-      auditLog,
-      { id: nextAuditId++, ts: nowFn(), action: String(action).slice(0, 60), detail: String(detail).slice(0, 300), actor: String(actor).slice(0, 64) },
-      auditSize,
-    );
+    const event = { id: nextAuditId++, ts: nowFn(), action: String(action).slice(0, 60), detail: String(detail).slice(0, 300), actor: String(actor).slice(0, 64) };
+    pushRing(auditLog, event, auditSize);
+    onLog?.("audit", event);
   }
 
   function aggregate(rangeKey) {
@@ -381,7 +381,9 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
     out.latAvg = out.latSum.map((s, i) => (out.latN[i] ? Math.round((s / out.latN[i]) * 10) / 10 : 0));
     delete out.latSum;
     delete out.latN;
-    return { series: out, totals, minutes };
+    delete out.synthetic;
+    const { synthetic, ...reportedTotals } = totals;
+    return { series: out, totals: reportedTotals, synthetic, minutes };
   }
 
   function dimensions(minutes) {
@@ -396,7 +398,6 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
     const signals = Object.create(null);
     const security = Object.create(null);
     const rules = Object.create(null);
-    let synthetic = 0;
     let any = false;
     for (const sl of slices) {
       if (!sl || sl.start + SLICE_SEC <= fromSec || sl.start > nowSec) continue;
@@ -423,7 +424,6 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
       ]) {
         for (const k in src) bump(dst, k, src[k]);
       }
-      synthetic += sl.synthetic;
     }
     return {
       uniqueIps: any ? hllCount(merged) : 0,
@@ -442,7 +442,6 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
         .sort((a, b) => b.n - a.n),
       security,
       rules,
-      synthetic,
     };
   }
 
@@ -458,7 +457,7 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
 
   function snapshot({ range = "24h", includePrivate = false } = {}) {
     const rangeKey = RANGES[range] ? range : "24h";
-    const { series: s, totals, minutes } = aggregate(rangeKey);
+    const { series: s, totals, synthetic, minutes } = aggregate(rangeKey);
     const dims = dimensions(minutes);
     const day = rangeKey === "24h" ? null : aggregate("24h");
     const dayDims = rangeKey === "24h" ? dims : dimensions(RANGES["24h"]);
@@ -491,7 +490,7 @@ export function createTelemetry({ nowFn = () => Date.now(), logSize = 2000, secu
       signals: dims.signals,
       security: dims.security,
       rules: dims.rules,
-      synthetic: dims.synthetic,
+      synthetic,
       geoPoints: [...geoPoints.values()]
         .slice(-200)
         .map((p) => (includePrivate ? p : { lat: Math.round(p.lat), lon: Math.round(p.lon), n: p.n, country: p.country })),

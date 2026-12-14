@@ -1,7 +1,7 @@
 {
-  "name": "@counterflare/express",
+  "name": "@proofpass/express",
   "version": "0.1.0",
-  "description": "Express / Node HTTP middleware for Counterflare (Tools 1-7 in-process).",
+  "description": "Express / Node HTTP middleware for ProofPass (Tools 1-7 in-process).",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",

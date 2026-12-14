@@ -14,17 +14,17 @@ import {
   ensurePayToWallet,
   keccak256,
   signAppSessionAssertion,
-  startCounterflareServer,
+  startProofPassServer,
 } from "../src/server.mjs";
 import { startLocalMinerBridge } from "../src/miner-bridge.mjs";
 import {
-  counterflareFetch,
+  proofPassFetch,
   decodeBase64Json,
   encodeBase64Json,
 } from "../packages/fetch/index.mjs";
-import { counterflareExpress } from "../packages/express/index.mjs";
-import { createCounterflareNextMiddleware } from "../packages/next/index.mjs";
-import { createCounterflareWorker } from "../packages/cloudflare/index.mjs";
+import { proofPassExpress } from "../packages/express/index.mjs";
+import { createProofPassNextMiddleware } from "../packages/next/index.mjs";
+import { createProofPassWorker } from "../packages/cloudflare/index.mjs";
 
 function loadPlaywright() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,8 +72,8 @@ function sendRawHttp(port, rawRequest) {
   });
 }
 
-test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <counterflare-verify> x402_verify widget, paid APIs, server-priced vouchers, WAF, and authenticated Observe admin", async (t) => {
-  const cf = await startCounterflareServer({ port: 0, baseAmount: 128n, mode: "always" });
+test("ProofPass E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <proofpass-verify> x402_verify widget, paid APIs, server-priced vouchers, WAF, and authenticated Observe admin", async (t) => {
+  const cf = await startProofPassServer({ port: 0, baseAmount: 128n, mode: "always" });
   t.after(async () => {
     await cf.close();
   });
@@ -99,14 +99,14 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   // 1. Top-level HTML 402 -> WASM Scrypt solve -> x402_access cookie -> 200 OK reload
   await page.goto(`${cf.url}/`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#unlocked-badge", { timeout: 15_000 });
-  assert.match((await page.textContent("#unlocked-badge")) ?? "", /Unlocked by Counterflare/);
+  assert.match((await page.textContent("#unlocked-badge")) ?? "", /Unlocked by ProofPass/);
 
   const cookies = await context.cookies();
   const accessCookie = cookies.find((c) => c.name === "x402_access");
   assert.ok(accessCookie, "expected x402_access session cookie");
   assert.equal(accessCookie.httpOnly, true);
 
-  // 2. (<counterflare-verify>) Wait for widget to auto-mint hidden x402_verify & submit form
+  // 2. (<proofpass-verify>) Wait for widget to auto-mint hidden x402_verify & submit form
   await page.waitForFunction(
     () => {
       const inp = document.querySelector('input[name="x402_verify"]');
@@ -122,7 +122,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   assert.equal(formRes.success, true);
 
   // Re-using the spent form token MUST fail (one-time atomic consumption)
-  const replayForm = await fetch(`${cf.url}/__counterflare/verify`, {
+  const replayForm = await fetch(`${cf.url}/__proofpass/verify`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token: mintedToken }),
@@ -130,7 +130,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   assert.equal(replayForm.status, 400);
   assert.equal((await replayForm.json()).error, "token_already_spent");
 
-  // 3. Paid POST via counterflareFetch() WASM + Fast-Lane QUAI Channel Voucher + JSON Validation
+  // 3. Paid POST via proofPassFetch() WASM + Fast-Lane QUAI Channel Voucher + JSON Validation
   await page.click("#call-api");
   await page.waitForFunction(() => (document.getElementById("api-out")?.textContent ?? "").includes('"status": 200'));
   const apiOut = JSON.parse((await page.textContent("#api-out")) ?? "{}");
@@ -140,7 +140,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   // Test 0-hash QUAI Fast-Lane Channel Voucher on POST /api/pay-per-call
   const voucher1 = cf.mintFastLaneVoucher("chan-demo-1", "1000000000000000");
   let fastMeta;
-  const fastRes = await counterflareFetch(
+  const fastRes = await proofPassFetch(
     `${cf.url}/api/pay-per-call`,
     {
       method: "POST",
@@ -159,7 +159,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   assert.equal(fastMeta.guesses, 0);
 
   // Replaying the same cumulative channel voucher without incrementing balance MUST be rejected (402)
-  const staleVoucherRes = await counterflareFetch(
+  const staleVoucherRes = await proofPassFetch(
     `${cf.url}/api/pay-per-call`,
     {
       method: "POST",
@@ -172,7 +172,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
 
   // Invalid JSON body on POST /api/* MUST be rejected 400 after payment
   const voucher2 = cf.mintFastLaneVoucher("chan-demo-1", "2000000000000000");
-  const badJsonRes = await counterflareFetch(
+  const badJsonRes = await proofPassFetch(
     `${cf.url}/api/pay-per-call`,
     {
       method: "POST",
@@ -186,7 +186,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
 
   // 4. Spoofed X-ASN-Type & X-JA4-Fingerprint MUST be ignored by default (trustProxyHeaders: false)
   const inspectUntrusted = await (
-    await fetch(`${cf.url}/__counterflare/bot-inspect`, {
+    await fetch(`${cf.url}/__proofpass/bot-inspect`, {
       headers: {
         "user-agent": "GPTBot/1.0 python-requests/2.31",
         "x-asn-type": "datacenter",
@@ -207,7 +207,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   });
   assert.equal(bot402.status, 402);
   const botOffer = (await bot402.json()).accepts[0];
-  assert.ok(Number(botOffer.amount) >= 128 * 4, `expected stepped-up UA bot amount >= 512, got ${botOffer.amount}`);
+  assert.equal(Number(botOffer.amount), 128, "the interactive price is independent of user agent");
 
   // 5. Post-Gate WAF: unpaid SQLi hits 402 first; authenticated SQLi, UNION/**/SELECT, and double-encoding hit 403
   const unpaidSqli = await fetch(`${cf.url}/?id=1'%20OR%20'1'='1`, { headers: { accept: "application/json" } });
@@ -233,7 +233,7 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
     "content-type": "application/json",
     authorization: `Bearer ${cf.adminToken}`,
   };
-  const setObs = await fetch(`${cf.url}/__counterflare/admin`, {
+  const setObs = await fetch(`${cf.url}/__proofpass/admin`, {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({ enforcement: "observe", addBypass: "/webhooks/stripe" }),
@@ -241,9 +241,9 @@ test("Counterflare E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <
   assert.equal(setObs.status, 200);
   const obsPass = await fetch(`${cf.url}/pricing`);
   assert.equal(obsPass.status, 200);
-  assert.equal(obsPass.headers.get("x-counterflare-observe"), "would-challenge");
+  assert.equal(obsPass.headers.get("x-proofpass-observe"), "would-challenge");
 
-  const setEnf = await fetch(`${cf.url}/__counterflare/admin`, {
+  const setEnf = await fetch(`${cf.url}/__proofpass/admin`, {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({ enforcement: "enforce" }),
@@ -302,7 +302,7 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   const originPort = originSrv.address().port;
 
   // 1. Open proxy SSRF in Observe mode MUST be blocked (400) and NEVER touch secretSrv
-  const proxyCf = await startCounterflareServer({
+  const proxyCf = await startProofPassServer({
     port: 0,
     originUrl: `http://127.0.0.1:${originPort}`,
     enforcement: "observe",
@@ -351,7 +351,7 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   assert.equal(tooBig.status, 413);
 
   // 5. Unreachable upstream origin MUST return 502 Bad Gateway cleanly without crashing
-  const deadOriginCf = await startCounterflareServer({
+  const deadOriginCf = await startProofPassServer({
     port: 0,
     originUrl: "http://127.0.0.1:1",
     enforcement: "observe",
@@ -362,17 +362,17 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   assert.equal((await badGw.json()).error, "bad_gateway");
 
   // 6. Admin API & Stats Auth + Cross-Origin Rejection + Root "/" Bypass Rejection
-  const unauthAdmin = await fetch(`${proxyCf.url}/__counterflare/admin`, {
+  const unauthAdmin = await fetch(`${proxyCf.url}/__proofpass/admin`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ enforcement: "observe", addBypass: "/" }),
   });
   assert.equal(unauthAdmin.status, 401);
 
-  const unauthStats = await fetch(`${proxyCf.url}/__counterflare/stats`);
+  const unauthStats = await fetch(`${proxyCf.url}/__proofpass/stats`);
   assert.equal(unauthStats.status, 401);
 
-  const crossOriginAdmin = await fetch(`${proxyCf.url}/__counterflare/admin`, {
+  const crossOriginAdmin = await fetch(`${proxyCf.url}/__proofpass/admin`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -383,7 +383,7 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   });
   assert.equal(crossOriginAdmin.status, 403);
 
-  const rootBypassAdmin = await fetch(`${proxyCf.url}/__counterflare/admin`, {
+  const rootBypassAdmin = await fetch(`${proxyCf.url}/__proofpass/admin`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -394,7 +394,7 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   assert.equal(rootBypassAdmin.status, 400);
 
   // 7. Path traversal (/public/../api/secret and %2e%2e) MUST NOT bypass enforced gate
-  await fetch(`${proxyCf.url}/__counterflare/admin`, {
+  await fetch(`${proxyCf.url}/__proofpass/admin`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${proxyCf.adminToken}` },
     body: JSON.stringify({ enforcement: "enforce" }),
@@ -427,7 +427,7 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
   assert.equal((await tamperedRes.json()).error, "insufficient_channel_increment");
 
   // 9. Dropping x402_access cookie MUST still trigger per-/24 subnet 429 rate limit
-  const rateCf = await startCounterflareServer({ port: 0, baseAmount: 64n, maxReqPerMin: 4 });
+  const rateCf = await startProofPassServer({ port: 0, baseAmount: 64n, maxReqPerMin: 4 });
   t.after(() => rateCf.close());
   for (let i = 0; i < 4; i++) {
     assert.equal((await fetch(`${rateCf.url}/page`, { headers: { accept: "application/json" } })).status, 402);
@@ -438,10 +438,10 @@ test("Security audit regressions: open-proxy SSRF, admin auth & CSRF, crash hand
 
 test("Waiting Room concurrency cap + Express & Next/Cloudflare Worker adapters (explicit cookieSecret required)", async (t) => {
   // Missing or placeholder cookieSecret MUST throw immediately
-  assert.throws(() => createCounterflareNextMiddleware({ payTo: "0x007f5ac8d9d06a27565172cb75f8e5589074f8e4" }), /cookieSecret/);
+  assert.throws(() => createProofPassNextMiddleware({ payTo: "0x007f5ac8d9d06a27565172cb75f8e5589074f8e4" }), /cookieSecret/);
   assert.throws(
     () =>
-      createCounterflareWorker({
+      createProofPassWorker({
         payTo: "0x007f5ac8d9d06a27565172cb75f8e5589074f8e4",
         cookieSecret: "change-me-32-byte-secret",
       }),
@@ -453,7 +453,7 @@ test("Waiting Room concurrency cap + Express & Next/Cloudflare Worker adapters (
   const slowGate = new Promise((r) => {
     releaseSlowOrigin = r;
   });
-  const cfWait = await startCounterflareServer({
+  const cfWait = await startProofPassServer({
     port: 0,
     enforcement: "observe",
     maxOriginConcurrent: 1,
@@ -476,8 +476,8 @@ test("Waiting Room concurrency cap + Express & Next/Cloudflare Worker adapters (
   releaseSlowOrigin();
   assert.equal((await firstInFlight).status, 200);
 
-  // 2. (@counterflare/express) In-process middleware test
-  const mw = counterflareExpress({ amount: "64", waf: true });
+  // 2. (@proofpass/express) In-process middleware test
+  const mw = proofPassExpress({ amount: "64", waf: true });
   const expServer = http.createServer((req, res) => {
     mw(req, res, () => {
       res.writeHead(200, { "content-type": "application/json" });
@@ -490,13 +490,13 @@ test("Waiting Room concurrency cap + Express & Next/Cloudflare Worker adapters (
 
   const expUnpaid = await fetch(`http://127.0.0.1:${expPort}/data`);
   assert.equal(expUnpaid.status, 402);
-  const expPaid = await counterflareFetch(`http://127.0.0.1:${expPort}/data`);
+  const expPaid = await proofPassFetch(`http://127.0.0.1:${expPort}/data`);
   assert.equal(expPaid.status, 200);
-  const expWaf = await counterflareFetch(`http://127.0.0.1:${expPort}/data?q=<script>alert(1)</script>`);
+  const expWaf = await proofPassFetch(`http://127.0.0.1:${expPort}/data?q=<script>alert(1)</script>`);
   assert.equal(expWaf.status, 403);
 
-  // 3. (@counterflare/cloudflare + @counterflare/next) Edge Worker adapter test with x402_access
-  const worker = createCounterflareWorker({
+  // 3. (@proofpass/cloudflare + @proofpass/next) Edge Worker adapter test with x402_access
+  const worker = createProofPassWorker({
     payTo: "0x007f5ac8d9d06a27565172cb75f8e5589074f8e4",
     cookieSecret: "unit-test-secret-key-32-bytes-ok!",
     fetchImpl: async (req) => {
@@ -523,7 +523,7 @@ test("Waiting Room concurrency cap + Express & Next/Cloudflare Worker adapters (
   assert.equal(wSession.status, 200);
 });
 
-test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Express scaling, FIFO Waiting Room + Hardware Pass cut-the-line, pre-surge priority, capacity-before-payment, SPA route classes, OpenGraph 402, no-WASM fallback, and live TCP StratumX share submit", async (t) => {
+test("ProofPass v1: subnet anti-steering (zero phone lockout), EIP-1559 Express scaling, FIFO Waiting Room + Hardware Pass cut-the-line, pre-surge priority, capacity-before-payment, SPA route classes, OpenGraph 402, no-WASM fallback, and live TCP StratumX share submit", async (t) => {
   // 1. Live mock TCP StratumX pool verifying subscribe -> set_target -> notify -> mining.submit
   const submittedShares = [];
   const stratumPool = net.createServer((sock) => {
@@ -595,7 +595,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   const miner = await startLocalMinerBridge({ port: 0, maxAmountScrypt: 262_144n });
   t.after(() => miner.close());
 
-  const cf = await startCounterflareServer({
+  const cf = await startProofPassServer({
     port: 0,
     baseAmount: 64n,
     expressBaseAmount: 256n,
@@ -607,10 +607,10 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
     trustProxyHeaders: true,
     stratumUrl: `127.0.0.1:${stratumPort}`,
     interactiveApiPrefixes: ["/api/spa-session"],
-    ogMeta: { title: "Counterflare Protected Launch", description: "Rich link preview preserved on 402" },
+    ogMeta: { title: "ProofPass Protected Launch", description: "Rich link preview preserved on 402" },
     nowFn: () => fakeNowMs,
     customOriginHandler: async (_req, res, u, _rawBody, extra) => {
-      const lane = extra["x-counterflare-lane"];
+      const lane = extra["x-proofpass-lane"];
       if (holdAllSlots) await allHoldPromise;
       else if (holdStandardSlots && lane !== "express-priority" && lane !== "trusted-session" && u.pathname === "/drop") {
         await stdHoldPromise;
@@ -632,27 +632,27 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   const html402 = await fetch(`${cf.url}/`, { headers: { accept: "text/html" } });
   assert.equal(html402.status, 402);
   const htmlBody = await html402.text();
-  assert.match(htmlBody, /property="og:title" content="Counterflare Protected Launch"/);
+  assert.match(htmlBody, /property="og:title" content="ProofPass Protected Launch"/);
 
   // 3. No-WASM / iOS Lockdown Mode 3-second fallback queue
-  const noWasmStep1 = await fetch(`${cf.url}/__counterflare/no-wasm?return=/dashboard`, {
+  const noWasmStep1 = await fetch(`${cf.url}/__proofpass/no-wasm?return=/dashboard`, {
     headers: { "x-forwarded-for": "192.0.2.77" },
   });
   assert.equal(noWasmStep1.status, 200);
   const ticketMatch = (await noWasmStep1.text()).match(/ticket=([^"&]+)/);
   assert.ok(ticketMatch, "expected signed no-wasm ticket in meta refresh");
   fakeNowMs += 4000;
-  const noWasmStep2 = await fetch(`${cf.url}/__counterflare/no-wasm?return=/dashboard&ticket=${ticketMatch[1]}`, {
+  const noWasmStep2 = await fetch(`${cf.url}/__proofpass/no-wasm?return=/dashboard&ticket=${ticketMatch[1]}`, {
     headers: { "x-forwarded-for": "192.0.2.77" },
     redirect: "manual",
   });
   assert.equal(noWasmStep2.status, 302);
   assert.match(noWasmStep2.headers.get("set-cookie") ?? "", /^x402_access=/);
 
-  // 4. Subnet anti-steering: 150 unpaid scraper arrivals from 203.0.113.9 cap at <= 4x (256 H) while phone on 198.51.100.2 stays at 1x (64 H)!
+  // 4. Subnet anti-steering: 150 unpaid metered API arrivals from 203.0.113.9 cap at <= 4x (256 H) while phone on 198.51.100.2 stays at 1x (64 H)!
   let scraperStdAmt = 0;
   for (let i = 0; i < 150; i++) {
-    const r = await fetch(`${cf.url}/`, {
+    const r = await fetch(`${cf.url}/api/search`, {
       headers: { accept: "application/json", "user-agent": "python-requests/2.31", "x-forwarded-for": "203.0.113.9" },
     });
     if (i === 149) scraperStdAmt = Number((await r.json()).accepts[0].amount);
@@ -672,7 +672,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   assert.equal(Number(phone402.accepts[0].amount), 64, "innocent phone on separate /24 stays at 1x (zero lockout)");
 
   // 5. Mint a pre-surge x402_access session + verify live StratumX share submission & SPA interactiveApiPrefixes
-  const preSurgeUnlock = await counterflareFetch(`${cf.url}/welcome`, {
+  const preSurgeUnlock = await proofPassFetch(`${cf.url}/welcome`, {
     headers: { accept: "application/json", "user-agent": "Mozilla/5.0 Chrome/131", "x-forwarded-for": "198.51.100.5" },
   });
   assert.equal(preSurgeUnlock.status, 200);
@@ -696,12 +696,12 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   // 6. Saturate Standard slots (2/2) -> new Standard browser enters FIFO Waiting Room, while Pre-Surge session & Express Hardware Pass cut straight through!
   fakeNowMs += 5000;
   holdStandardSlots = true;
-  const s1 = counterflareFetch(`${cf.url}/drop`, { headers: { accept: "application/json", "x-forwarded-for": "198.51.100.11" } });
-  const s2 = counterflareFetch(`${cf.url}/drop`, { headers: { accept: "application/json", "x-forwarded-for": "198.51.100.12" } });
+  const s1 = proofPassFetch(`${cf.url}/drop`, { headers: { accept: "application/json", "x-forwarded-for": "198.51.100.11" } });
+  const s2 = proofPassFetch(`${cf.url}/drop`, { headers: { accept: "application/json", "x-forwarded-for": "198.51.100.12" } });
   await new Promise((r) => setTimeout(r, 120));
 
   // New standard browser #3 gets 503 FIFO Waiting Room + x402_queue ticket
-  const queuedStd = await counterflareFetch(`${cf.url}/drop`, {
+  const queuedStd = await proofPassFetch(`${cf.url}/drop`, {
     headers: { accept: "application/json", "x-forwarded-for": "198.51.100.13" },
   });
   assert.equal(queuedStd.status, 503);
@@ -718,7 +718,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
 
   // Express Hardware Pass caller (via paired local miner bridge 127.0.0.1) cuts straight past the Waiting Room (200 OK!)
   let expressMeta;
-  const expressBypass = await counterflareFetch(
+  const expressBypass = await proofPassFetch(
     `${cf.url}/drop`,
     { headers: { accept: "application/json", "x-forwarded-for": "198.51.100.14" } },
     {
@@ -741,7 +741,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   // 7. EIP-1559 Express scaling: settling > targetExpressPerEpoch (2) Express vouchers steps Express price UP (2x) without touching Standard 64 H!
   for (let i = 1; i <= 3; i++) {
     const v = cf.mintFastLaneVoucher("eip1559-chan", String(BigInt(i) * 1000000000000000n));
-    const r = await counterflareFetch(`${cf.url}/api/pay-per-call`, { headers: { accept: "application/json" } }, { fastLaneVoucher: v });
+    const r = await proofPassFetch(`${cf.url}/api/pay-per-call`, { headers: { accept: "application/json" } }, { fastLaneVoucher: v });
     assert.equal(r.status, 200);
   }
   fakeNowMs += 16_000; // Advance 1 epoch
@@ -765,12 +765,12 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   holdAllSlots = true;
   const blockers = Array.from({ length: 4 }, (_, idx) => {
     const bv = cf.mintFastLaneVoucher(`hold-${idx}`, "2000000000000000");
-    return counterflareFetch(`${cf.url}/api/pay-per-call`, { headers: { accept: "application/json" } }, { fastLaneVoucher: bv });
+    return proofPassFetch(`${cf.url}/api/pay-per-call`, { headers: { accept: "application/json" } }, { fastLaneVoucher: bv });
   });
   await new Promise((r) => setTimeout(r, 80));
 
   const unchargedVoucher = cf.mintFastLaneVoucher("uncharged-chan", "2000000000000000");
-  const full503 = await counterflareFetch(
+  const full503 = await proofPassFetch(
     `${cf.url}/api/pay-per-call`,
     { headers: { accept: "application/json" } },
     { fastLaneVoucher: unchargedVoucher },
@@ -781,7 +781,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
   releaseAll();
   await Promise.all(blockers);
 
-  const retrySameVoucher = await counterflareFetch(
+  const retrySameVoucher = await proofPassFetch(
     `${cf.url}/api/pay-per-call`,
     { headers: { accept: "application/json" } },
     { fastLaneVoucher: unchargedVoucher },
@@ -792,7 +792,7 @@ test("Counterflare v1: subnet anti-steering (zero phone lockout), EIP-1559 Expre
 test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac voucher labels, atomic 3-pool slot lease before settlement, expiring one-time FIFO tickets with head-of-line eviction, and public HTTPS -> Chrome Local Network Access paired miner flow", async (t) => {
   // 1. App-session priority MUST reject missing secret, raw cookie presence, wrong audience, expired tokens, and untrusted proxy headers
   await assert.rejects(
-    () => startCounterflareServer({ port: 0, appSessionCookie: "app_sess" }),
+    () => startProofPassServer({ port: 0, appSessionCookie: "app_sess" }),
     /appSessionSecret/,
   );
 
@@ -813,7 +813,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
   let stdPromise = resetStd();
   let expPromise = resetExp();
 
-  const cf = await startCounterflareServer({
+  const cf = await startProofPassServer({
     port: 0,
     baseAmount: 64n,
     expressBaseAmount: 256n,
@@ -827,7 +827,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
     trustProxyHeaders: false,
     nowFn: () => fakeNowMs,
     customOriginHandler: async (_req, res, u, _body, extra) => {
-      const lane = extra["x-counterflare-lane"] ?? "standard";
+      const lane = extra["x-proofpass-lane"] ?? "standard";
       if (holdExpress && lane === "express-priority") await expPromise;
       if (holdStandard && lane === "standard" && u.pathname === "/queue-target") await stdPromise;
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", ...extra });
@@ -842,7 +842,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
 
   const cfHost = new URL(cf.url).host;
 
-  // Forged cookie presence, wrong aud, expired signature, and spoofed X-Counterflare-Verified-Session (trustProxyHeaders=false) ALL hit 402
+  // Forged cookie presence, wrong aud, expired signature, and spoofed X-ProofPass-Verified-Session (trustProxyHeaders=false) ALL hit 402
   const forgedCookieRes = await fetch(`${cf.url}/protected`, {
     headers: { accept: "application/json", cookie: "app_sess=1" },
   });
@@ -872,7 +872,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
 
   const validAppTok = cf.mintAppSessionAssertion("user-1", cfHost, 300);
   const spoofedUpstreamHeaderRes = await fetch(`${cf.url}/protected`, {
-    headers: { accept: "application/json", "x-counterflare-verified-session": validAppTok },
+    headers: { accept: "application/json", "x-proofpass-verified-session": validAppTok },
   });
   assert.equal(spoofedUpstreamHeaderRes.status, 402, "upstream session header ignored when trustProxyHeaders is false");
 
@@ -898,7 +898,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
   assert.equal(wellKnown.onChainVoucherFunded, false);
 
   const v1 = cf.mintFastLaneVoucher("label-check", "1000000000000000");
-  const paidV1 = await counterflareFetch(`${cf.url}/api/orders`, { headers: { accept: "application/json" } }, { fastLaneVoucher: v1 });
+  const paidV1 = await proofPassFetch(`${cf.url}/api/orders`, { headers: { accept: "application/json" } }, { fastLaneVoucher: v1 });
   assert.equal(paidV1.status, 200);
   const receipt = decodeBase64Json(paidV1.headers.get("payment-response"));
   assert.equal(receipt.network, "local-hmac");
@@ -914,7 +914,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
   holdExpress = true;
 
   // Hold the 1 shared slot first so only 1 Express dedicated slot remains open, then race 8 concurrent paid Express vouchers for that single slot!
-  const sharedHolder = counterflareFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
+  const sharedHolder = proofPassFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
   await new Promise((r) => setTimeout(r, 90));
 
   const racingVouchers = Array.from({ length: 8 }, (_, idx) =>
@@ -960,7 +960,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
 
   // Every single one of the 7 rejected vouchers MUST still settle 200 OK now (proving zero pre-slot settlement!)
   for (const item of rejected503) {
-    const retry = await counterflareFetch(
+    const retry = await proofPassFetch(
       `${cf.url}/api/orders`,
       { headers: { accept: "application/json" } },
       { fastLaneVoucher: item.voucher },
@@ -971,16 +971,16 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
   // 4. Waiting room ticket expiry, abandoned head-of-line eviction, one-time admission, and post-surge recovery
   stdPromise = resetStd();
   holdStandard = true;
-  const blocker = counterflareFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
+  const blocker = proofPassFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
   await new Promise((r) => setTimeout(r, 90));
 
   // Waiter A gets pos #1; Waiter B gets pos #2
-  const waiterAInit = await counterflareFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
+  const waiterAInit = await proofPassFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
   assert.equal(waiterAInit.status, 503);
   const waiterACookies = waiterAInit.headers.getSetCookie().map((c) => c.split(";")[0]);
   assert.equal((await waiterAInit.json()).queuePosition, 1);
 
-  const waiterBInit = await counterflareFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
+  const waiterBInit = await proofPassFetch(`${cf.url}/queue-target`, { headers: { accept: "application/json" } });
   assert.equal(waiterBInit.status, 503);
   const waiterBCookies = waiterBInit.headers.getSetCookie().map((c) => c.split(";")[0]);
   assert.equal((await waiterBInit.json()).queuePosition, 2);
@@ -1040,7 +1040,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
 
   // Ticket TTL expiry + post-surge clean recovery: advance past queueTicketTtlSec (60s) so all pending tickets expire
   fakeNowMs += 65_000;
-  const expiredQueueAttempt = await counterflareFetch(`${cf.url}/queue-target`, {
+  const expiredQueueAttempt = await proofPassFetch(`${cf.url}/queue-target`, {
     headers: { accept: "application/json" },
   });
   assert.equal(expiredQueueAttempt.status, 200, "after surge drains and stale tickets expire, fresh browser enters immediately (200 OK)");
@@ -1149,9 +1149,9 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
     "-days",
     "1",
     "-subj",
-    "/CN=public-edge.counterflare.test",
+    "/CN=public-edge.proofpass.test",
     "-addext",
-    "subjectAltName=DNS:public-edge.counterflare.test,DNS:localhost,IP:127.0.0.1",
+    "subjectAltName=DNS:public-edge.proofpass.test,DNS:localhost,IP:127.0.0.1",
   ], { stdio: "ignore" });
 
   const e2eMiner = await startLocalMinerBridge({ port: 0, maxAmountScrypt: 65_536n });
@@ -1161,7 +1161,7 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
   const httpsHold = new Promise((r) => {
     releaseHttpsHold = r;
   });
-  const httpsBackend = await startCounterflareServer({
+  const httpsBackend = await startProofPassServer({
     port: 0,
     baseAmount: 64n,
     expressBaseAmount: 256n,
@@ -1171,11 +1171,11 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
     localMinerUrl: e2eMiner.url,
     trustProxyHeaders: true,
     customOriginHandler: async (_req, res, _u, _body, extra) => {
-      if (extra["x-counterflare-lane"] !== "express-priority") {
+      if (extra["x-proofpass-lane"] !== "express-priority") {
         await httpsHold;
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...extra });
-      res.end(`<h1 id="express-unlocked">Express Unlocked (${extra["x-counterflare-lane"] ?? "standard"})</h1>`);
+      res.end(`<h1 id="express-unlocked">Express Unlocked (${extra["x-proofpass-lane"] ?? "standard"})</h1>`);
     },
   });
   t.after(async () => {
@@ -1214,22 +1214,22 @@ test("Pre-production audit fixes (1-5): verified app-session auth, local-hmac vo
     await new Promise((r) => tlsServer.close(r));
   });
   const tlsPort = tlsServer.address().port;
-  const publicHttpsOrigin = `https://public-edge.counterflare.test:${tlsPort}`;
+  const publicHttpsOrigin = `https://public-edge.proofpass.test:${tlsPort}`;
 
   // Occupy the 1 Standard slot so the next HTTPS browser visitor lands in the Waiting Room
-  const stdOccupier = counterflareFetch(`${httpsBackend.url}/drop`, {
+  const stdOccupier = proofPassFetch(`${httpsBackend.url}/drop`, {
     headers: { accept: "text/html", "x-forwarded-for": "198.51.100.10" },
   });
   await new Promise((r) => setTimeout(r, 90));
 
-  // Launch Chromium with public-edge.counterflare.test mapped to 127.0.0.1 AND treated as `public` IP address space!
+  // Launch Chromium with public-edge.proofpass.test mapped to 127.0.0.1 AND treated as `public` IP address space!
   const browser = await chromium.launch({
     executablePath: detectChromiumExecutable(),
     args: [
       "--no-sandbox",
       "--disable-crash-reporter",
       "--disable-gpu",
-      "--host-resolver-rules=MAP public-edge.counterflare.test 127.0.0.1",
+      "--host-resolver-rules=MAP public-edge.proofpass.test 127.0.0.1",
       `--ip-address-space-overrides=127.0.0.1:${tlsPort}=public`,
     ],
     env: { ...process.env, HOME: "/tmp" },

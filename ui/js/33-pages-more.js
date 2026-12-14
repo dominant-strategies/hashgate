@@ -44,7 +44,7 @@ function setLocationModal() {
   }, icon("pin"), "Use this browser's location");
   openModal({
     title: "Pin this node on the map",
-    desc: "Where this point of presence runs. It's only used to draw the node on the globe and it isn't persisted across restarts. Use --location or COUNTERFLARE_LOCATION for that.",
+    desc: "Where this point of presence runs. It's only used to draw the node on the globe and it isn't persisted across restarts. Use --location or PROOFPASS_LOCATION for that.",
     body: [h("div", { class: "grid g2" }, h("label", { class: "field" }, h("span", { text: "Latitude" }), lat), h("label", { class: "field" }, h("span", { text: "Longitude" }), lon)), h("label", { class: "field" }, h("span", { text: "Label" }), label), h("div", {}, geoBtn)],
     actions: cur ? [h("button", { class: "btn danger", type: "button", text: "Clear", onclick: async () => (await admin({ location: null }, "Location cleared")) && closeOverlay() })] : [],
     submitText: "Pin node",
@@ -131,7 +131,7 @@ PAGES["traffic/routes"] = simplePage({
               onsubmit: async (e) => {
                 e.preventDefault();
                 if (!requireAdmin()) return;
-                const r = await api("/__counterflare/admin", { method: "POST", body: { classifyPath: testIn.value || "/" } });
+                const r = await api("/__proofpass/admin", { method: "POST", body: { classifyPath: testIn.value || "/" } });
                 if (!r.ok) return toast(ERROR_TEXT[r.json.error] ?? "Couldn't classify", true);
                 const k = r.json.classify;
                 fill(testOut, h("div", { class: "row mt" }, h("code", { text: k.path }), icon("chevR"), h("span", { class: "pill info", text: ROUTE_TEXT[k.routeClass]?.[0] ?? k.routeClass }), k.bypass ? h("span", { class: "small muted" }, "via bypass ", h("code", { text: k.bypass })) : null));
@@ -153,13 +153,20 @@ PAGES["traffic/routes"] = simplePage({
         const t = T();
         if (changed(origin, r.origin)) {
           const o = r.origin;
+          const upstream =
+            o.kind === "url" ? h("code", { text: o.url ?? o.host }) :
+            o.kind === "socket" ? (o.socket ? h("code", { text: o.socket }) : "Private origin socket") :
+            o.kind === "custom" ? "Custom handler (embedded app)" : "Built-in demo page";
+          const forwarding =
+            o.kind === "url" ? "Reverse proxy with hop-by-hop headers stripped and redirects passed through" :
+            o.kind === "socket" ? "HTTP reverse proxy over a Unix socket" : "Served in-process";
           fill(
             origin,
             kvGrid([
-              ["Upstream", o.kind === "url" ? h("code", { text: o.url ?? o.host }) : o.kind === "custom" ? "Custom handler (embedded app)" : "Built-in demo page"],
-              ["Forwarding", o.kind === "url" ? "Reverse proxy with hop-by-hop headers stripped and redirects passed through" : "Served in-process"],
+              ["Upstream", upstream],
+              ["Forwarding", forwarding],
             ]),
-            o.kind === "demo" ? h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Protect your app with ", h("code", { text: "npx counterflare run --origin http://127.0.0.1:3000" }), ".") : null,
+            o.kind === "demo" ? h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Protect your app with ", h("code", { text: "node bin/proofpass.mjs run --origin http://127.0.0.1:3000" }), ".") : null,
           );
         }
         fill(
@@ -209,10 +216,10 @@ PAGES["traffic/apis"] = simplePage({
     const ks = [kpiTile("API requests", "plug", { dashed: false }), kpiTile("Rejected by API Shield", "shieldX", { dashed: false }), kpiTile("Proofs settled", "check", { dashed: false }), kpiTile("Vouchers settled", "wallet", { dashed: false })];
     const cfg = h("div");
     const recent = h("div");
-    const snippet = `import { counterflareFetch } from "@counterflare/fetch";
+    const snippet = `import { proofPassFetch } from "@proofpass/fetch";
 
 // Solves the node's 402 proof automatically, then retries with PAYMENT-SIGNATURE.
-const res = await counterflareFetch("${location.origin}/api/pay-per-call", {
+const res = await proofPassFetch("${location.origin}/api/pay-per-call", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ query: "hello" }),
@@ -233,7 +240,7 @@ console.log(res.status, await res.json());`;
     async function loadRecent() {
       if (Date.now() - last < 4000) return;
       last = Date.now();
-      const r = await api("/__counterflare/logs?type=access&q=%2Fapi%2F&limit=8");
+      const r = await api("/__proofpass/logs?type=access&q=%2Fapi%2F&limit=8");
       if (!r.ok) return fill(recent, h("div", { style: { padding: "12px 16px" } }, lockedNote()));
       const es = r.json.entries ?? [];
       fill(
@@ -330,7 +337,7 @@ PAGES["earn/payouts"] = simplePage({
 PAGES["network/nodes"] = simplePage({
   ic: "server",
   title: "Nodes",
-  desc: "Points of presence running Counterflare. This console manages the node it's served from.",
+  desc: "Points of presence running ProofPass. This console manages the node it's served from.",
   build(root) {
     const table = h("div");
     add(
@@ -370,7 +377,7 @@ PAGES["network/nodes"] = simplePage({
                   h("td", {}, h("span", { class: "status" }, h("span", { class: `dot ${tone}` }), label)),
                   h("td", {}, n.location ? n.location.label || `${n.location.lat}, ${n.location.lon}` : h("button", { class: "btn sm ghost", type: "button", onclick: setLocationModal }, icon("pin"), "Pin")),
                   h("td", { class: "mono", text: n.listen }),
-                  h("td", {}, h("div", { text: c.runtime }), h("div", { class: "sub", text: n.platform ?? `Counterflare ${c.version}` })),
+                  h("td", {}, h("div", { text: c.runtime }), h("div", { class: "sub", text: n.platform ?? `ProofPass ${c.version}` })),
                   h("td", { class: "nowrap", text: fmtDur(n.uptimeSec) }),
                   h("td", { style: { minWidth: "140px" } }, h("div", { class: "small num", text: `${n.activeOriginSlots}/${n.maxOriginConcurrent} slots · ${fmtInt(lastMin)} req/min` }), h("div", { class: "meter", style: { marginTop: "5px" } }, h("i", { style: { width: `${Math.max(1, n.load * 100)}%`, background: `var(--${tone === "ok" ? "ok" : tone === "warn" ? "warn" : "bad"})` } }))),
                   h("td", { class: "nowrap", text: n.memory ? fmtBytes(n.memory.rss) : "—" }),
@@ -384,14 +391,14 @@ PAGES["network/nodes"] = simplePage({
   },
 });
 function addNodeModal() {
-  const cmd = `npx counterflare run \\
+  const cmd = `node bin/proofpass.mjs run \\
   --origin http://127.0.0.1:3000 \\
   --pay-to ${C()?.payouts.payTo ?? "0x00…"} \\
   --location "50.11,8.68,Frankfurt"`;
   openModal({
     title: "Add a node",
-    desc: "Run Counterflare in front of any origin. Each node has its own console at /__counterflare/dashboard; pointing several at one wallet pools their payouts.",
-    body: [h("div", { class: "codebox" }, h("pre", { class: "code", text: cmd }), h("button", { class: "btn sm", type: "button", onclick: () => copyText(cmd, "Command copied") }, icon("copy"), "Copy")), h("p", { class: "small muted", style: { margin: 0 } }, "Docker: ", h("code", { text: "docker build -t counterflare ./counterflare" }), " — the Caddy build adds automatic TLS and HTTP/3.")],
+    desc: "Run ProofPass in front of any origin. Each node has its own console at /__proofpass/dashboard; pointing several at one wallet pools their payouts.",
+    body: [h("div", { class: "codebox" }, h("pre", { class: "code", text: cmd }), h("button", { class: "btn sm", type: "button", onclick: () => copyText(cmd, "Command copied") }, icon("copy"), "Copy")), h("p", { class: "small muted", style: { margin: 0 } }, "Docker: ", h("code", { text: "docker build -t proofpass ./proofpass" }), " — the Caddy build adds automatic TLS and HTTP/3.")],
   });
 }
 
@@ -428,7 +435,7 @@ PAGES["network/tunnels"] = roadmapPage({
   milestone: "Milestone 3",
   lead: "Expose an origin with no open inbound ports. The origin dials out to a rendezvous node and its TLS key never leaves your machine.",
   points: ["2-hop rendezvous: origin → relay → edge, so no single relay knows both ends", "Keyless TLS 1.3: edge nodes ask your origin's signer, never hold the private key", "Per-tunnel health checks feeding the node status on this console", "Scaffolded in x402-tunnel/"],
-  spec: "https://github.com/0xalank/antiflare/blob/main/specs/DECENTRALIZED-CLOUDFLARE.md",
+  spec: "https://github.com/dominant-strategies/proofpass-spec",
   diagram: () =>
     s(
       "svg",
@@ -450,9 +457,9 @@ PAGES["network/dns"] = roadmapPage({
   ic: "globe",
   title: "DNS & Anycast",
   milestone: "Milestones 4–5",
-  lead: "Authoritative GeoDNS and a multi-ASN anycast edge, so traffic reaches the nearest healthy Counterflare node.",
+  lead: "Authoritative GeoDNS and a multi-ASN anycast edge, so traffic reaches the nearest healthy ProofPass node.",
   points: ["Port-53 authoritative GeoDNS steering by node health", "BIRD + L7 health watchdog withdraws unhealthy routes", "Krill RPKI ROAs across multiple ASNs", "eBPF/XDP L3/L4 scrubbing ahead of the 402 gate", "Scaffolded in x402-edge-net/"],
-  spec: "https://github.com/0xalank/antiflare/blob/main/specs/DECENTRALIZED-CLOUDFLARE.md",
+  spec: "https://github.com/dominant-strategies/proofpass-spec",
   diagram: () =>
     s(
       "svg",
@@ -474,23 +481,23 @@ PAGES["manage/integrations"] = {
   mount(root) {
     const tabs = h("div", { class: "tabs", role: "tablist" });
     const body = h("div");
-    add(root, pageHead({ ic: "code", title: "Integrations", desc: "Run Counterflare as a reverse proxy, or drop the gate into the stack you already have." }), tabs, body);
+    add(root, pageHead({ ic: "code", title: "Integrations", desc: "Run ProofPass as a reverse proxy, or drop the gate into the stack you already have." }), tabs, body);
     const payTo = () => C()?.payouts.payTo ?? "0x00…";
     const TABS = [
       ["proxy", "Reverse proxy", () => `# In front of any origin (Node 22+)
-npx counterflare run \\
+node bin/proofpass.mjs run \\
   --origin http://127.0.0.1:3000 \\
   --pay-to ${payTo()} \\
-  --admin-token "$COUNTERFLARE_ADMIN_TOKEN"
+  --admin-token "$PROOFPASS_ADMIN_TOKEN"
 
 # Behind a CDN or load balancer that sets X-Forwarded-For / CF-IPCountry
-npx counterflare run --origin http://127.0.0.1:3000 --trust-proxy-headers`, "The full gate: sessions, waiting room, WAF, access rules, telemetry and this console."],
+node bin/proofpass.mjs run --origin http://127.0.0.1:3000 --trust-proxy-headers`, "The full gate: sessions, waiting room, WAF, access rules, telemetry and this console."],
       ["next", "Next.js", () => `// middleware.ts
-import { createCounterflareNextMiddleware } from "@counterflare/next";
+import { createProofPassNextMiddleware } from "@proofpass/next";
 
-const gate = createCounterflareNextMiddleware({
+const gate = createProofPassNextMiddleware({
   payTo: "${payTo()}",
-  cookieSecret: process.env.COUNTERFLARE_COOKIE_SECRET, // >= 32 chars
+  cookieSecret: process.env.PROOFPASS_COOKIE_SECRET, // >= 32 chars
   bypassPrefixes: ["/_next/", "/favicon.ico", "/robots.txt", "/.well-known/", "/api/webhooks/"],
 });
 
@@ -499,44 +506,44 @@ export default async function middleware(request) {
   if (decision instanceof Response) return decision; // 402 / 403
 }`, "Edge middleware: 402 interstitial and session cookies verified with WebCrypto."],
       ["express", "Express", () => `import express from "express";
-import { counterflareExpress } from "@counterflare/express";
+import { proofPassExpress } from "@proofpass/express";
 
 const app = express();
-app.use(counterflareExpress({ payTo: "${payTo()}", waf: true }));
+app.use(proofPassExpress({ payTo: "${payTo()}", waf: true }));
 app.get("/", (req, res) => res.send("protected"));
 app.listen(3000);`, "Middleware for an existing Express app."],
-      ["worker", "Cloudflare Worker", () => `import { createCounterflareWorker } from "@counterflare/cloudflare";
+      ["worker", "Cloudflare Worker", () => `import { createProofPassWorker } from "@proofpass/cloudflare";
 
-export default createCounterflareWorker({
+export default createProofPassWorker({
   payTo: "${payTo()}",
-  cookieSecret: COUNTERFLARE_COOKIE_SECRET, // Worker secret, >= 32 chars
+  cookieSecret: PROOFPASS_COOKIE_SECRET, // Worker secret, >= 32 chars
 });`, "Run the gate in a Worker in front of your origin."],
       ["widget", "Form widget", () => `<!-- In the form you want to protect -->
 <form method="post" action="/signup">
   <input name="email" type="email" required />
-  <counterflare-verify></counterflare-verify>
+  <proofpass-verify></proofpass-verify>
   <button>Sign up</button>
 </form>
-<script type="module" src="/__counterflare/widget.js"><\/script>
+<script type="module" src="/__proofpass/widget.js"><\/script>
 
 // Server side: redeem the single-use token once
-const r = await fetch("${location.origin}/__counterflare/verify", {
+const r = await fetch("${location.origin}/__proofpass/verify", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ token: form.get("x402_verify") }),
 });
 const { success } = await r.json();`, "A Turnstile-style form check with no CAPTCHA: the browser solves a proof and gets a one-time token."],
-      ["fetch", "Fetch client", () => `import { counterflareFetch } from "@counterflare/fetch";
+      ["fetch", "Fetch client", () => `import { proofPassFetch } from "@proofpass/fetch";
 
 // Works in browsers, Node 22+, Deno and Bun
-const res = await counterflareFetch("${location.origin}/api/pay-per-call", {
+const res = await proofPassFetch("${location.origin}/api/pay-per-call", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ hello: "world" }),
 }, { onSettled: (s) => console.log("paid", s.amount, "hashes in", s.elapsedMs, "ms") });`, "For agents and scripts calling metered APIs."],
-      ["caddy", "Caddy", () => `# Caddyfile (build with xcaddy — see counterflare/caddy/)
+      ["caddy", "Caddy", () => `# Caddyfile (build with xcaddy — see proofpass/caddy/)
 example.com {
-  counterflare {
+  proofpass {
     pay_to ${payTo()}
   }
   reverse_proxy 127.0.0.1:3000
@@ -650,17 +657,27 @@ PAGES["manage/settings"] = {
               ),
             ),
           );
-        if (changed(about, [c.version, c.runtime, c.node.startedAt, c.flags]))
+        const fleet = c.fleetPolicy;
+        const logs = c.durableLogs;
+        if (changed(about, [c.version, c.runtime, c.node.startedAt, c.flags, fleet, logs]))
           fill(
             about,
             kvGrid([
-              ["Version", `Counterflare ${c.version}`],
+              ["Version", `ProofPass ${c.version}`],
               ["Runtime", c.runtime],
               ["Started", fmtDateTime(c.node.startedAt)],
               ["Public stats", c.flags.publicStats ? "on" : "off"],
               ["Public console", c.flags.publicDashboard ? "on" : "loopback only"],
               ["Remote admin", c.flags.allowRemoteAdmin ? "allowed" : "loopback only"],
               ["Trusted proxy headers", c.flags.trustProxyHeaders ? "yes" : "no"],
+              ...(fleet ? [
+                ["Fleet policy", `${fleet.fleet} · revision ${fleet.revision}`],
+                ...(fleet.lastError ? [["Policy sync error", fleet.lastError]] : []),
+              ] : []),
+              ...(logs ? [
+                ["Disk logs", `${fmtInt(logs.written)} written · ${fmtInt(logs.pending)} pending · ${fmtInt(logs.dropped)} dropped`],
+                ...(logs.lastError ? [["Disk log error", logs.lastError]] : []),
+              ] : []),
               ["License", "Apache-2.0"],
             ]),
           );
@@ -681,5 +698,5 @@ function exportConfig() {
     accessRules: c.accessRules ? c.accessRules.map(({ target, action, note }) => ({ target, action, note })) : `(${c.accessRuleCount} hidden — sign in)`,
     payTo: c.payouts.payTo,
   };
-  download(`counterflare-config-${c.node.ownerId}.json`, JSON.stringify(cfg, null, 2));
+  download(`proofpass-config-${c.node.ownerId}.json`, JSON.stringify(cfg, null, 2));
 }

@@ -1,22 +1,22 @@
 {
-	order counterflare before reverse_proxy
+	order proofpass before reverse_proxy
 }
 
-example.com {
+{$PROOFPASS_DOMAIN:localhost} {
 	# Automatic Let's Encrypt TLS 1.3 + HTTP/2 + HTTP/3 handled by Caddy
 	encode zstd gzip
 
-	counterflare {
+	proofpass {
 		network quai:9
-		pay_to 0x007f5ac8d9d06a27565172cb75f8e5589074f8e4
-		stratum mining-us.stratumx.org:3334
+		pay_to "{$PROOFPASS_PAY_TO}"
+		wallet_file /data/.proofpass-wallet.json
 		profile quai/scrypt-v1
 		base_amount 1024
 		mode always
-		enforcement observe
+		enforcement {$PROOFPASS_ENFORCEMENT:observe}
 		session_ttl 10m
 		max_origin_concurrent 256
 	}
 
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy {$PROOFPASS_ORIGIN_URL:127.0.0.1:3000}
 }

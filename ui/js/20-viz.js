@@ -605,7 +605,7 @@ function createGlobe(wrap, { onHover } = {}) {
     readColors();
     kick();
   };
-  window.addEventListener("cf-theme", onTheme);
+  window.addEventListener("pp-theme", onTheme);
   size();
   kick();
   return {
@@ -658,7 +658,7 @@ function createGlobe(wrap, { onHover } = {}) {
       cancelAnimationFrame(st.raf);
       ro.disconnect();
       io.disconnect();
-      window.removeEventListener("cf-theme", onTheme);
+      window.removeEventListener("pp-theme", onTheme);
     },
   };
 }

@@ -29,7 +29,7 @@ func TestShieldSecurityAndParity(t *testing.T) {
 	}, upstream)
 
 	// 1. Path traversal /public/../api/secret MUST normalize to /api/secret and hit 402 (never bypass!)
-	reqTraversal := httptest.NewRequest(http.MethodGet, "http://example.com/public/../api/secret", nil)
+	reqTraversal := httptest.NewRequest(http.MethodGet, "/public/../api/secret", nil)
 	reqTraversal.RemoteAddr = "127.0.0.1:54321"
 	recTraversal := httptest.NewRecorder()
 	s.ServeHTTP(recTraversal, reqTraversal)
@@ -37,8 +37,8 @@ func TestShieldSecurityAndParity(t *testing.T) {
 		t.Fatalf("expected /public/../api/secret to hit 402 after normalization, got %d", recTraversal.Code)
 	}
 
-	// 2. Unauthenticated POST /__counterflare/admin MUST return 401
-	reqAdminUnauth := httptest.NewRequest(http.MethodPost, "http://example.com/__counterflare/admin", strings.NewReader(`{"enforcement":"observe"}`))
+	// 2. Unauthenticated POST /__proofpass/admin MUST return 401
+	reqAdminUnauth := httptest.NewRequest(http.MethodPost, "/__proofpass/admin", strings.NewReader(`{"enforcement":"observe"}`))
 	reqAdminUnauth.RemoteAddr = "127.0.0.1:54321"
 	reqAdminUnauth.Header.Set("Content-Type", "application/json")
 	recAdminUnauth := httptest.NewRecorder()
@@ -48,7 +48,7 @@ func TestShieldSecurityAndParity(t *testing.T) {
 	}
 
 	// 3. Root bypass "/" MUST be rejected even with valid admin token
-	reqAdminRoot := httptest.NewRequest(http.MethodPost, "http://example.com/__counterflare/admin", strings.NewReader(`{"addBypass":"/"}`))
+	reqAdminRoot := httptest.NewRequest(http.MethodPost, "/__proofpass/admin", strings.NewReader(`{"addBypass":"/"}`))
 	reqAdminRoot.RemoteAddr = "127.0.0.1:54321"
 	reqAdminRoot.Header.Set("Content-Type", "application/json")
 	reqAdminRoot.Header.Set("Authorization", "Bearer test-secret-admin-token-123456")
@@ -60,7 +60,7 @@ func TestShieldSecurityAndParity(t *testing.T) {
 
 	// 4. WAF body inspection MUST NOT truncate POST bodies > 32 KiB
 	largePayload := bytes.Repeat([]byte("A"), 64*1024)
-	reqLarge := httptest.NewRequest(http.MethodPost, "http://example.com/public/upload", bytes.NewReader(largePayload))
+	reqLarge := httptest.NewRequest(http.MethodPost, "/public/upload", bytes.NewReader(largePayload))
 	reqLarge.RemoteAddr = "127.0.0.1:54321"
 	recLarge := httptest.NewRecorder()
 	s.ServeHTTP(recLarge, reqLarge)
@@ -69,7 +69,7 @@ func TestShieldSecurityAndParity(t *testing.T) {
 	}
 
 	// 5. WAF MUST catch comment-smuggled UNION/**/SELECT and double-encoded <script>
-	reqSqli := httptest.NewRequest(http.MethodGet, "http://example.com/public/search?q=1+UNION/**/SELECT+password", nil)
+	reqSqli := httptest.NewRequest(http.MethodGet, "/public/search?q=1+UNION/**/SELECT+password", nil)
 	reqSqli.RemoteAddr = "127.0.0.1:54321"
 	recSqli := httptest.NewRecorder()
 	s.ServeHTTP(recSqli, reqSqli)

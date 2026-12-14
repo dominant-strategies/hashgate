@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDemoTraffic } from "../src/demo-traffic.mjs";
-import { parseAccessRuleTarget, parseLocationString, startCounterflareServer } from "../src/server.mjs";
+import { parseAccessRuleTarget, parseLocationString, startProofPassServer } from "../src/server.mjs";
 import { createTelemetry, redactIp } from "../src/telemetry.mjs";
 
 const ADMIN = "test-admin-token";
@@ -16,19 +16,19 @@ const SYNTH = "test-synthetic-token";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 async function boot(t, opts = {}) {
-  const cf = await startCounterflareServer({ port: 0, baseAmount: 128n, mode: "always", adminToken: ADMIN, ...opts });
+  const cf = await startProofPassServer({ port: 0, baseAmount: 128n, mode: "always", adminToken: ADMIN, ...opts });
   t.after(() => cf.close());
   const get = (p, headers = {}) => fetch(`${cf.url}${p}`, { headers: { accept: "application/json", ...headers }, redirect: "manual" });
   const authed = (p) => get(p, { authorization: `Bearer ${ADMIN}` });
   const admin = async (body) => {
-    const r = await fetch(`${cf.url}/__counterflare/admin`, {
+    const r = await fetch(`${cf.url}/__proofpass/admin`, {
       method: "POST",
       headers: { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
     return { status: r.status, json: await r.json() };
   };
-  const logs = async (q) => (await (await authed(`/__counterflare/logs?${new URLSearchParams(q)}`)).json()).entries;
+  const logs = async (q) => (await (await authed(`/__proofpass/logs?${new URLSearchParams(q)}`)).json()).entries;
   return { cf, get, authed, admin, logs };
 }
 
@@ -62,20 +62,31 @@ test("telemetry: HyperLogLog unique IPs, outcome series and bounded logs", () =>
   assert.equal(tel.logs({ type: "access", limit: 500 }).total, 50, "access log ring is bounded");
 });
 
+test("synthetic traffic count uses the same cutoff as the request totals", () => {
+  let now = Date.UTC(2026, 0, 1, 11, 30);
+  const tel = createTelemetry({ nowFn: () => now });
+  tel.finish(tel.begin({ synthetic: true }), 200);
+  now += 31 * 60_000;
+  tel.finish(tel.begin({ synthetic: true }), 200);
+  const snap = tel.snapshot({ range: "30m" });
+  assert.equal(snap.totals.total, 1);
+  assert.equal(snap.synthetic, 1);
+});
+
 test("console view, logs auth, synthetic token and geo trust", async (t) => {
   const { cf, get, authed, logs } = await boot(t, { syntheticTrafficToken: SYNTH, location: { lat: 50.1, lon: 8.7, label: "FRA" } });
 
   // Untrusted client: X-Forwarded-For / CF-IPCountry are ignored
   assert.equal((await get("/", { "x-forwarded-for": "198.18.0.9", "cf-ipcountry": "DE" })).status, 402);
   // Loopback + synthetic token: forwarded IP and geo are trusted and the request is labelled synthetic
-  assert.equal((await get("/pricing", { "x-counterflare-synthetic": SYNTH, "x-forwarded-for": "198.18.0.9", "cf-ipcountry": "DE" })).status, 402);
+  assert.equal((await get("/pricing", { "x-proofpass-synthetic": SYNTH, "x-forwarded-for": "198.18.0.9", "cf-ipcountry": "DE" })).status, 402);
   // Wrong token is not trusted
-  await get("/wrong", { "x-counterflare-synthetic": "nope", "x-forwarded-for": "198.18.0.10", "cf-ipcountry": "FR" });
+  await get("/wrong", { "x-proofpass-synthetic": "nope", "x-forwarded-for": "198.18.0.10", "cf-ipcountry": "FR" });
 
-  assert.equal((await get("/__counterflare/stats?view=console")).status, 401, "stats stay private by default");
-  assert.equal((await get("/__counterflare/logs?type=access")).status, 401, "logs need the admin token");
+  assert.equal((await get("/__proofpass/stats?view=console")).status, 401, "stats stay private by default");
+  assert.equal((await get("/__proofpass/logs?type=access")).status, 401, "logs need the admin token");
 
-  const stats = await (await authed("/__counterflare/stats?view=console&range=30m")).json();
+  const stats = await (await authed("/__proofpass/stats?view=console&range=30m")).json();
   const c = stats.console;
   assert.equal(c.auth.authenticated, true);
   assert.equal(c.runtime.startsWith("node"), true);
@@ -106,7 +117,7 @@ test("console view, logs auth, synthetic token and geo trust", async (t) => {
   assert.equal((await logs({ type: "access", after: String(newest) })).length, 0);
 
   // Console endpoints themselves are not recorded as traffic
-  assert.ok(!entries.some((e) => e.path.startsWith("/__counterflare/stats")));
+  assert.ok(!entries.some((e) => e.path.startsWith("/__proofpass/stats")));
   assert.ok(cf.url);
 });
 
@@ -128,7 +139,7 @@ test("access rules: validation, block/allow, audit trail and exemption for conso
   assert.equal(blocked.status, 403);
   assert.equal((await blocked.json()).error, "blocked_by_access_rule");
   // The console keeps working for the admin even when their own network is blocked
-  assert.equal((await authed("/__counterflare/stats?view=console")).status, 200);
+  assert.equal((await authed("/__proofpass/stats?view=console")).status, 200);
   const sec = await logs({ type: "security" });
   assert.ok(sec.some((e) => e.action === "access_rule_block" && e.severity === "high"));
 
@@ -153,18 +164,18 @@ test("access rules: validation, block/allow, audit trail and exemption for conso
 
 test("public stats with redacted public logs", async (t) => {
   const { get } = await boot(t, { publicStats: true, publicLogs: "redacted", syntheticTrafficToken: SYNTH });
-  await get("/x", { "x-counterflare-synthetic": SYNTH, "x-forwarded-for": "203.0.113.77" });
-  const pub = await (await get("/__counterflare/stats?view=console")).json();
+  await get("/x", { "x-proofpass-synthetic": SYNTH, "x-forwarded-for": "203.0.113.77" });
+  const pub = await (await get("/__proofpass/stats?view=console")).json();
   assert.equal(pub.console.auth.authenticated, false);
   assert.equal(pub.console.accessRules, null, "rules stay private");
   assert.equal(pub.console.telemetry.top.ips, undefined, "client IPs stay private");
-  const r = await get("/__counterflare/logs?type=access");
+  const r = await get("/__proofpass/logs?type=access");
   assert.equal(r.status, 200);
   const body = await r.json();
   assert.equal(body.redacted, true);
   assert.ok(body.entries.length > 0);
   assert.ok(body.entries.every((e) => !/203\.0\.113\.77/.test(JSON.stringify(e))));
-  assert.equal((await get("/__counterflare/logs?type=audit")).status, 401, "audit trail is never public");
+  assert.equal((await get("/__proofpass/logs?type=audit")).status, 401, "audit trail is never public");
 });
 
 test("built console page is self-contained and CSP-compatible", () => {
@@ -174,7 +185,7 @@ test("built console page is self-contained and CSP-compatible", () => {
   const markup = html.replace(/<script>[\s\S]*<\/script>/i, "").replace(/<style>[\s\S]*<\/style>/i, "");
   assert.ok(!/<script/i.test(markup), "no external scripts");
   assert.ok(!/<link[^>]+stylesheet/i.test(markup), "no external stylesheets");
-  assert.ok(!/https?:\/\/(?!github\.com)/.test(markup), "no external assets in the shell");
+  assert.ok(!/https?:\/\//.test(markup.replace(/<a\b[^>]*>/gi, "")), "no external assets in the shell");
   assert.ok(!/GEO:BEGIN\*\/null/.test(html), "geo raster is embedded");
   assert.equal((html.match(/<\/script>/gi) ?? []).length, 1);
   const go = readFileSync(path.join(here, "..", "internal", "dashboard", "console.html"), "utf8");
@@ -217,7 +228,7 @@ test("Console UI & Demo Origin E2E in Chromium: #token sign-in, Home summary, Ov
     return;
   }
 
-  const cf = await startCounterflareServer({
+  const cf = await startProofPassServer({
     port: 0,
     baseAmount: 64n,
     mode: "always",
@@ -252,7 +263,7 @@ test("Console UI & Demo Origin E2E in Chromium: #token sign-in, Home summary, Ov
   page.on("pageerror", (e) => pageErrors.push(e.message));
 
   // 1. Open Admin Console via signed-in fragment URL: token is scrubbed from location.hash and admin state is active
-  await page.goto(`${cf.url}/__counterflare/dashboard#token=${ADMIN}`, { waitUntil: "load" });
+  await page.goto(`${cf.url}/__proofpass/dashboard#token=${ADMIN}`, { waitUntil: "load" });
   await page.waitForFunction(() => !location.hash.includes("token=") && document.getElementById("avatar")?.classList.contains("on"));
   assert.equal(await page.evaluate(() => location.hash), "#/home");
   await page.waitForFunction(() => (document.querySelector(".hero-sub")?.textContent ?? "").includes("handled"));

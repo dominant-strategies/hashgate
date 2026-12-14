@@ -1,0 +1,24 @@
+name: ProofPass checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: npm run build
+      - run: go test ./...
+      - run: cargo test --locked --workspace
+      - run: node --test test/operations.test.mjs test/wordpress.test.mjs test/receipt.test.mjs
+      - run: node research/admission-check.mjs
+      - run: find wordpress -name '*.php' -print0 | xargs -0 -n 1 php -l
+      - run: php wordpress/check.php
+      - run: npm run build:wordpress && unzip -t dist/proofpass.zip

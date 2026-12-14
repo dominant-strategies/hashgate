@@ -222,7 +222,7 @@ const BOT_LABEL = { likely_human: "Likely human", suspicious: "Suspicious", auto
 const PREF = {
   get(k, d) {
     try {
-      const v = localStorage.getItem(`cf_${k}`);
+      const v = localStorage.getItem(`pp_${k}`);
       return v === null ? d : JSON.parse(v);
     } catch {
       return d;
@@ -230,7 +230,7 @@ const PREF = {
   },
   set(k, v) {
     try {
-      localStorage.setItem(`cf_${k}`, JSON.stringify(v));
+      localStorage.setItem(`pp_${k}`, JSON.stringify(v));
     } catch {}
   },
 };
@@ -294,7 +294,7 @@ const authed = () => Boolean(S.data?.console?.auth?.authenticated || (S.data && 
 
 async function refresh() {
   clearTimeout(S.pollTimer);
-  const r = await api(`/__counterflare/stats?view=console&range=${encodeURIComponent(S.range)}`);
+  const r = await api(`/__proofpass/stats?view=console&range=${encodeURIComponent(S.range)}`);
   if (r.ok) {
     S.data = r.json;
     S.status = "live";
@@ -347,13 +347,14 @@ const ERROR_TEXT = {
   access_rule_not_found: "That rule no longer exists.",
   too_many_access_rules: "The node holds at most 500 access rules.",
   invalid_max_req_per_min: "Use a whole number between 4 and 1,000,000.",
+  fleet_managed_policy: "This setting is managed by the signed fleet policy.",
   invalid_location: "Latitude must be within ±90 and longitude within ±180.",
   json_content_type_required: "The node expects JSON.",
   network_error: "Couldn't reach the node.",
 };
 async function admin(cmd, okText) {
   if (!requireAdmin()) return null;
-  const r = await api("/__counterflare/admin", { method: "POST", body: cmd });
+  const r = await api("/__proofpass/admin", { method: "POST", body: cmd });
   if (!r.ok) {
     toast(ERROR_TEXT[r.json.error] ?? `Request failed (${r.json.error || r.status})`, true);
     return null;
@@ -517,7 +518,7 @@ function renderNav() {
 }
 function renderCrumbs() {
   const e = navEntry(S.route.id);
-  const parts = ["Counterflare"];
+  const parts = ["ProofPass"];
   if (e?.parent) parts.push(e.parent.label);
   else {
     const idx = NAV.indexOf(NAV.find((n) => n.id === S.route.id));
@@ -534,7 +535,7 @@ function renderCrumbs() {
     parts.map((p) => [h("span", { text: p }), h("span", { class: "sep", text: "/" })]),
     h("b", { text: e?.label ?? "Home" }),
   );
-  document.title = `${e?.label ?? "Home"} · Counterflare Console`;
+  document.title = `${e?.label ?? "Home"} · ProofPass Console`;
 }
 function renderChrome() {
   const c = C();
@@ -593,7 +594,7 @@ function applyTheme(t) {
   document.documentElement.dataset.theme = actual;
   fill($("#theme-btn"), icon(actual === "dark" ? "sun" : "moon"));
   $("#theme-btn").setAttribute("aria-label", actual === "dark" ? "Switch to light mode" : "Switch to dark mode");
-  window.dispatchEvent(new Event("cf-theme"));
+  window.dispatchEvent(new Event("pp-theme"));
 }
 function setTheme(t) {
   PREF.set("theme", t);
@@ -723,7 +724,7 @@ function openSignIn(reason) {
   const remember = h("input", { type: "checkbox" });
   openModal({
     title: "Sign in to this node",
-    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / COUNTERFLARE_ADMIN_TOKEN).",
+    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / PROOFPASS_ADMIN_TOKEN).",
     body: [
       h("label", { class: "field" }, h("span", { text: "Admin token" }), input),
       h("label", { class: "row small muted" }, remember, "Remember on this device (stored in localStorage)"),
@@ -733,7 +734,7 @@ function openSignIn(reason) {
       const tok = input.value.trim();
       if (!tok) return false;
       saveToken(tok, remember.checked);
-      const r = await api("/__counterflare/stats?view=console&range=30m");
+      const r = await api("/__proofpass/stats?view=console&range=30m");
       // Public-stats nodes answer 200 to anyone, so check that the token actually authenticated.
       const accepted = r.ok && (r.json.console ? r.json.console.auth?.authenticated : Boolean(r.json.recentEvents));
       if (!accepted) {

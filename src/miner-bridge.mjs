@@ -36,8 +36,8 @@ export async function startLocalMinerBridge({
   host = "127.0.0.1",
   port = 8402,
   allowNonLoopback = false,
-  deviceName = "Counterflare Local Hardware Pass",
-  pairingToken = process.env.COUNTERFLARE_MINER_TOKEN ?? "",
+  deviceName = "ProofPass Local Hardware Pass",
+  pairingToken = process.env.PROOFPASS_MINER_TOKEN ?? "",
   allowedOrigins = [],
   maxAmountScrypt = 1_048_576n,
   maxAmountSha256d = 67_108_864n,
@@ -76,7 +76,7 @@ export async function startLocalMinerBridge({
   function extractBearer(req) {
     const auth = String(req.headers.authorization ?? "");
     if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
-    return String(req.headers["x-counterflare-miner-token"] ?? "").trim();
+    return String(req.headers["x-proofpass-miner-token"] ?? "").trim();
   }
 
   function corsHeadersForOrigin(normOrigin) {
@@ -84,7 +84,7 @@ export async function startLocalMinerBridge({
     return {
       "access-control-allow-origin": normOrigin,
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Content-Type, Authorization, X-Counterflare-Miner-Token",
+      "access-control-allow-headers": "Content-Type, Authorization, X-ProofPass-Miner-Token",
       "access-control-allow-private-network": "true",
       vary: "Origin",
       "cache-control": "no-store",
@@ -108,7 +108,7 @@ export async function startLocalMinerBridge({
       }
       return { ok: true, status: 200, error: "", corsOrigin: normOrigin, bucketKey: normOrigin };
     }
-    // Non-browser caller (e.g. Node.js @counterflare/fetch): reject browser Sec-Fetch-Site requests missing Origin, and require pairingToken
+    // Non-browser caller (e.g. Node.js @proofpass/fetch): reject browser Sec-Fetch-Site requests missing Origin, and require pairingToken
     if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "none") {
       return { ok: false, status: 403, error: "browser_origin_header_required", corsOrigin: "" };
     }

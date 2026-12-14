@@ -315,7 +315,23 @@ export async function solveWorkOffer(offer, { maxMilliseconds = 15000, workers, 
   });
 }
 
-export async function counterflareFetch(input, init = {}, options = {}) {
+export async function proofPassFetch(input, init = {}, options = {}) {
+  // A queued browser may receive a grant on a 503. A metered 503 may spend nothing.
+  function hasReceipt(response, offer) {
+    try {
+      const receipt = decodeBase64Json(response.headers.get("payment-response"));
+      if (receipt?.success !== true || typeof receipt.transaction !== "string" || !receipt.transaction ||
+          receipt.network !== offer.network || String(receipt.amount) !== String(offer.amount) ||
+          receipt.extra?.lane !== (offer.extra.lane ?? "standard")) return false;
+      return offer.scheme === "channel"
+        ? receipt.asset === offer.asset && receipt.extra.scheme === "channel" &&
+          receipt.extra.ownerId === offer.extra.authorizedPopId
+        : receipt.extra.profile === offer.extra.profile && receipt.extra.jobId === offer.extra.job.id;
+    } catch {
+      return false;
+    }
+  }
+
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const first = await fetchImpl(input, init);
   if (first.status !== 402) return first;
@@ -338,7 +354,7 @@ export async function counterflareFetch(input, init = {}, options = {}) {
       const headers = new Headers(init.headers ?? {});
       headers.set("PAYMENT-SIGNATURE", paymentSignature);
       const paid = await fetchImpl(input, { ...init, headers });
-      options.onSettled?.({
+      if (hasReceipt(paid, fastOffer)) options.onSettled?.({
         scheme: fastOffer.scheme,
         asset: fastOffer.asset,
         amount: fastOffer.amount,
@@ -374,7 +390,7 @@ export async function counterflareFetch(input, init = {}, options = {}) {
   const headers = new Headers(init.headers ?? {});
   headers.set("PAYMENT-SIGNATURE", paymentSignature);
   const paid = await fetchImpl(input, { ...init, headers });
-  options.onSettled?.({
+  if (hasReceipt(paid, offer)) options.onSettled?.({
     scheme: "work",
     lane: offer.extra.lane ?? "standard",
     profile: offer.extra.profile,
@@ -385,9 +401,9 @@ export async function counterflareFetch(input, init = {}, options = {}) {
   return paid;
 }
 
-export const x402Fetch = counterflareFetch;
+export const x402Fetch = proofPassFetch;
 
-export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
   static get observedAttributes() {
     return ["challenge-url", "field-name", "auto"];
   }
@@ -410,7 +426,7 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
   }
 
   get challengeUrl() {
-    return this.getAttribute("challenge-url") || "/__counterflare/challenge";
+    return this.getAttribute("challenge-url") || "/__proofpass/challenge";
   }
 
   ensureHiddenInput(val) {
@@ -452,7 +468,7 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
       <div style="display:flex;align-items:center;gap:10px;">${icon}${label}</div>
       <div style="text-align:right;line-height:1.15;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">COUNTERFLARE</div>
+        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>
         <div style="font-size:9.5px;color:var(--faint,#94a3b8);">No tracking</div>
       </div>
     `;
@@ -493,7 +509,7 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
       this.ensureHiddenInput(data.token);
       const ms = Math.round(performance.now() - started);
       this.render("verified", `Solved in ${ms} ms (${guesses.toLocaleString()} hashes)`);
-      this.dispatchEvent(new CustomEvent("counterflare:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
+      this.dispatchEvent(new CustomEvent("proofpass:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
       return data.token;
     } catch (err) {
       this.render("error", err instanceof Error ? err.message : String(err));
@@ -504,8 +520,8 @@ export class CounterflareVerifyElement extends (typeof HTMLElement !== "undefine
   }
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("counterflare-verify")) {
-  customElements.define("counterflare-verify", CounterflareVerifyElement);
+if (typeof customElements !== "undefined" && !customElements.get("proofpass-verify")) {
+  customElements.define("proofpass-verify", ProofPassVerifyElement);
 }
 
 export async function verifyFormToken(verifyEndpoint, token) {

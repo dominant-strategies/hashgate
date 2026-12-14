@@ -1,22 +1,30 @@
 {
-  "name": "counterflare",
+  "name": "proofpass",
   "version": "0.1.0",
-  "description": "Open-source Cloudflare replacement powered by HTTP 402 proof-of-work and Quai fast-lanes: Turnstile, Bot Management, API Shield, WAF, Rate Limiting, Auto-TLS, and Waiting Room.",
+  "description": "Self-hosted HTTP 402 admission gateway, browser proofs, waiting room and operator console.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
-    "counterflare": "./bin/counterflare.mjs"
+    "proofpass": "./bin/proofpass.mjs"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "node ./scripts/build.mjs",
-    "demo": "node ./bin/counterflare.mjs demo",
-    "start": "node ./bin/counterflare.mjs run",
-    "test": "node --test ./test/*.test.mjs"
+    "demo": "node ./bin/proofpass.mjs demo",
+    "start": "node ./bin/proofpass.mjs run",
+    "test": "node --test ./test/*.test.mjs",
+    "build:wordpress": "python3 wordpress/package.py"
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "embedded/",
+    "LICENSE",
+    "README.md"
+  ]
 }

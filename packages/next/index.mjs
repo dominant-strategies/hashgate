@@ -1,9 +1,9 @@
 /**
- * Next.js / Vercel Web-Fetch Middleware for Counterflare (`middleware.ts`).
- * Delegates job issuance and atomic proof consumption to an authenticated Counterflare
+ * Next.js / Vercel Web-Fetch Middleware for ProofPass (`middleware.ts`).
+ * Delegates job issuance and atomic proof consumption to an authenticated ProofPass
  * or x402.qu.ai facilitator backend while issuing host-only HttpOnly `x402_access` session grants.
  */
-export function createCounterflareNextMiddleware({
+export function createProofPassNextMiddleware({
   payTo,
   amount = "1024",
   profile = "quai/scrypt-v1",
@@ -11,7 +11,7 @@ export function createCounterflareNextMiddleware({
   enforcement = "enforce",
   protectedPrefixes = ["/"],
   bypassPrefixes = ["/_next/", "/favicon.ico", "/robots.txt", "/.well-known/"],
-  cookieSecret = typeof process !== "undefined" ? process.env?.COUNTERFLARE_COOKIE_SECRET : undefined,
+  cookieSecret = typeof process !== "undefined" ? process.env?.PROOFPASS_COOKIE_SECRET : undefined,
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (
@@ -20,7 +20,7 @@ export function createCounterflareNextMiddleware({
     cookieSecret === "change-me-32-byte-secret"
   ) {
     throw new Error(
-      "counterflare: cookieSecret (>= 32 chars, or COUNTERFLARE_COOKIE_SECRET env var) is required and must not use a placeholder secret",
+      "proofpass: cookieSecret (>= 32 chars, or PROOFPASS_COOKIE_SECRET env var) is required and must not use a placeholder secret",
     );
   }
 
@@ -50,7 +50,7 @@ export function createCounterflareNextMiddleware({
     return "/" + parts.join("/");
   }
 
-  return async function counterflareMiddleware(request) {
+  return async function proofPassMiddleware(request) {
     const url = new URL(request.url);
     const cleanPath = normalizePathname(url.pathname);
     if (bypassPrefixes.some((p) => cleanPath.startsWith(p))) return null;

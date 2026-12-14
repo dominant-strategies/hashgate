@@ -90,12 +90,12 @@ PAGES["security/gate"] = simplePage({
         }),
       ),
     );
-    fill(testOut, h("div", { class: "muted small", text: "Sends GET /__counterflare/challenge with Accept: application/json (it shows up in your access logs)." }));
+    fill(testOut, h("div", { class: "muted small", text: "Sends GET /__proofpass/challenge with Accept: application/json (it shows up in your access logs)." }));
     async function runTest() {
       fill(testOut, h("div", { class: "muted", text: "Requesting…" }));
       let res;
       try {
-        res = await fetch("/__counterflare/challenge", { headers: { accept: "application/json" }, cache: "no-store" });
+        res = await fetch("/__proofpass/challenge", { headers: { accept: "application/json" }, cache: "no-store" });
       } catch {
         fill(testOut, h("div", { class: "bad-t", text: "Request failed" }));
         return;
@@ -273,7 +273,7 @@ PAGES["security/waf"] = simplePage({
     );
     async function test() {
       if (!requireAdmin()) return;
-      const r = await api("/__counterflare/admin", { method: "POST", body: { wafTest: { url: url.value, ua: ua.value, body: bodyIn.value } } });
+      const r = await api("/__proofpass/admin", { method: "POST", body: { wafTest: { url: url.value, ua: ua.value, body: bodyIn.value } } });
       if (!r.ok) return toast(ERROR_TEXT[r.json.error] ?? "Test failed", true);
       const w = r.json.wafTest;
       fill(
@@ -287,7 +287,7 @@ PAGES["security/waf"] = simplePage({
     async function loadRecent() {
       if (Date.now() - lastFetch < 5000) return;
       lastFetch = Date.now();
-      const r = await api("/__counterflare/logs?type=security&q=waf_block&limit=8");
+      const r = await api("/__proofpass/logs?type=security&q=waf_block&limit=8");
       if (r.status === 401 || r.status === 403) return fill(recent, h("div", { style: { padding: "12px 16px" } }, lockedNote()));
       const es = r.json.entries ?? [];
       fill(
@@ -459,14 +459,14 @@ PAGES["security/bots"] = simplePage({
     );
     async function runInspect() {
       try {
-        const r = await fetch("/__counterflare/bot-inspect", { cache: "no-store" });
+        const r = await fetch("/__proofpass/bot-inspect", { cache: "no-store" });
         const j = await r.json();
         fill(inspect, kvGrid([["JA4", h("code", { text: j.ja4 })], ["ASN class", j.asnClass], ["Signals", j.signals.length ? j.signals.join(", ") : "none"], ["Difficulty offset", `+${j.tierOffset} tier${j.tierOffset === 1 ? "" : "s"}`]]));
       } catch {
         fill(inspect, h("span", { class: "bad-t", text: "Inspect failed" }));
       }
     }
-    fill(inspect, h("span", { class: "muted small", text: "Calls GET /__counterflare/bot-inspect." }));
+    fill(inspect, h("span", { class: "muted small", text: "Calls GET /__proofpass/bot-inspect." }));
     return {
       update() {
         const t = T();

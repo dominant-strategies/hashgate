@@ -21,7 +21,7 @@ type TokenClaims struct {
 }
 
 // Verifier mints and atomically consumes one-time x402_verify form tokens
-// generated when <counterflare-verify> settles an HTTP 402 proof.
+// generated when <proofpass-verify> settles an HTTP 402 proof.
 type Verifier struct {
 	TTL    time.Duration
 	secret []byte
