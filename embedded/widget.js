@@ -405,7 +405,7 @@ export const x402Fetch = proofPassFetch;
 
 export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ["challenge-url", "field-name", "auto"];
+    return ["challenge-url", "field-name", "auto", "attribution"];
   }
 
   connectedCallback() {
@@ -464,11 +464,16 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
             ? `<div><div style="font-weight:600;color:var(--bad-ink,#e11d48);">Check paused</div><div style="font-size:11px;color:var(--muted,#64748b);">Click to retry</div></div>`
             : `<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:var(--muted,#64748b);">Click for zero-puzzle check</div></div>`;
 
+    const brandHtml =
+      this.getAttribute("attribution") === "true"
+        ? '<a href="https://proofpass.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">PROOFPASS</a>'
+        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>';
+
     this._box.innerHTML = `
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
       <div style="display:flex;align-items:center;gap:10px;">${icon}${label}</div>
       <div style="text-align:right;line-height:1.15;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>
+        ${brandHtml}
         <div style="font-size:9.5px;color:var(--faint,#94a3b8);">No tracking</div>
       </div>
     `;

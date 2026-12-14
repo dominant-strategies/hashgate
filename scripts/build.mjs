@@ -467,10 +467,22 @@ writeFileSync(
       name: "@proofpass/fetch",
       version: "0.1.0",
       description: "Auto-paying HTTP 402 fetch() client for ProofPass (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
+      homepage: "https://proofpass.org/guides/http-402-paid-api",
       license: "Apache-2.0",
       type: "module",
       main: "./index.mjs",
       exports: { ".": "./index.mjs" },
+      keywords: [
+        "proofpass",
+        "http-402",
+        "x402",
+        "proof-of-work",
+        "paid-api",
+        "ai-agents",
+        "scrypt",
+        "webassembly",
+        "quai"
+      ],
     },
     null,
     2,
@@ -691,7 +703,7 @@ ${SHARED_SOLVER_JS}
 
 export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
   static get observedAttributes() {
-    return ["challenge-url", "field-name", "auto"];
+    return ["challenge-url", "field-name", "auto", "attribution"];
   }
 
   connectedCallback() {
@@ -750,11 +762,16 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
             ? \`<div><div style="font-weight:600;color:var(--bad-ink,#e11d48);">Check paused</div><div style="font-size:11px;color:var(--muted,#64748b);">Click to retry</div></div>\`
             : \`<div><div style="font-weight:600;">Verify you're human</div><div style="font-size:11px;color:var(--muted,#64748b);">Click for zero-puzzle check</div></div>\`;
 
+    const brandHtml =
+      this.getAttribute("attribution") === "true"
+        ? '<a href="https://proofpass.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">PROOFPASS</a>'
+        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>';
+
     this._box.innerHTML = \`
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
       <div style="display:flex;align-items:center;gap:10px;">\${icon}\${label}</div>
       <div style="text-align:right;line-height:1.15;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>
+        \${brandHtml}
         <div style="font-size:9.5px;color:var(--faint,#94a3b8);">No tracking</div>
       </div>
     \`;
@@ -830,10 +847,21 @@ writeFileSync(
       name: "@proofpass/widget",
       version: "0.1.0",
       description: "First-party <proofpass-verify> Turnstile replacement form widget + server token verification helper.",
+      homepage: "https://proofpass.org/products/form-verify",
       license: "Apache-2.0",
       type: "module",
       main: "./index.mjs",
       exports: { ".": "./index.mjs" },
+      keywords: [
+        "proofpass",
+        "captcha-alternative",
+        "turnstile-alternative",
+        "recaptcha-alternative",
+        "form-verification",
+        "proof-of-work",
+        "web-component",
+        "webassembly"
+      ],
     },
     null,
     2,

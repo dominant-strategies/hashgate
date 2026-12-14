@@ -23,7 +23,10 @@ const FORMS = [
 const TTL = 180;
 
 function settings(): array {
-    return (array) get_option('proofpass_settings', ['forms' => array_keys(FORMS), 'mode' => 'observe']);
+    return array_merge(
+        ['forms' => array_keys(FORMS), 'mode' => 'observe', 'attribution' => false],
+        (array) get_option('proofpass_settings', [])
+    );
 }
 
 function enabled(string $form): bool {
@@ -88,11 +91,17 @@ function render(string $form): void {
     }
     $base = plugin_dir_url(__FILE__) . 'assets/';
     wp_enqueue_script('proofpass', $base . 'forms.js', [], VERSION, true);
+    $s = settings();
     printf('<span data-proofpass="%s" data-endpoint="%s" data-wasm="%s" data-mode="%s" role="status" aria-live="polite"></span>',
         esc_attr($form), esc_url(admin_url('admin-ajax.php', 'relative')), esc_url($base . 'solver.wasm?ver=' . VERSION),
-        esc_attr(settings()['mode']));
-    if (settings()['mode'] === 'enforce') {
+        esc_attr($s['mode']));
+    if ($s['mode'] === 'enforce') {
         echo '<noscript>' . esc_html__('Enable JavaScript for the ProofPass browser check.', 'proofpass') . '</noscript>';
+    }
+    if (!empty($s['attribution'])) {
+        echo '<small class="proofpass-credit" style="display:block;margin-top:6px;font-size:12px;">'
+            . esc_html__('Protected by', 'proofpass')
+            . ' <a href="https://proofpass.org/wordpress" rel="noopener">ProofPass</a></small>';
     }
 }
 
@@ -153,6 +162,7 @@ add_action('admin_init', static function () {
         return [
             'mode' => ($input['mode'] ?? '') === 'enforce' ? 'enforce' : 'observe',
             'forms' => array_values(array_intersect(array_keys(FORMS), $forms)),
+            'attribution' => !empty($input['attribution']),
         ];
     }]);
 });
@@ -183,6 +193,7 @@ function panel(): void {
           <td><?php echo esc_html(get_option('proofpass_last_' . $id, 'No check yet')); ?></td></tr>
         <?php endforeach; ?>
         </tbody></table>
+        <p><label><input type="checkbox" name="proofpass_settings[attribution]" value="1" <?php checked(!empty($s['attribution'])); ?>> Display an optional “Protected by ProofPass” link below protected forms (off by default)</label></p>
         <p>Enforce requires JavaScript and WebAssembly. Keep this session open to recover. To disable checks, add <code>define('PROOFPASS_DISABLE', true);</code> to wp-config.php before WordPress loads.</p>
         <?php submit_button(); ?>
       </form>

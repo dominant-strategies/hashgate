@@ -2,7 +2,22 @@
   "name": "proofpass",
   "version": "0.1.0",
   "description": "Self-hosted HTTP 402 admission gateway, browser proofs, waiting room and operator console.",
+  "homepage": "https://proofpass.org",
   "license": "Apache-2.0",
+  "keywords": [
+    "proofpass",
+    "bot-protection",
+    "captcha-alternative",
+    "turnstile-alternative",
+    "http-402",
+    "x402",
+    "proof-of-work",
+    "waiting-room",
+    "reverse-proxy",
+    "waf",
+    "wordpress",
+    "quai"
+  ],
   "type": "module",
   "bin": {
     "proofpass": "./bin/proofpass.mjs"
