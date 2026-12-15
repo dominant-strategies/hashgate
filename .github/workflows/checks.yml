@@ -1,4 +1,4 @@
-name: ProofPass checks
+name: HashGate checks
 on: [push, pull_request]
 permissions:
   contents: read
@@ -21,4 +21,4 @@ jobs:
       - run: node research/admission-check.mjs
       - run: find wordpress -name '*.php' -print0 | xargs -0 -n 1 php -l
       - run: php wordpress/check.php
-      - run: npm run build:wordpress && unzip -t dist/proofpass.zip
+      - run: npm run build:wordpress && unzip -t dist/hashgate.zip

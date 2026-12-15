@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const js = readFileSync(new URL("../wordpress/proofpass/assets/forms.js", import.meta.url), "utf8");
+const js = readFileSync(new URL("../wordpress/hashgate/assets/forms.js", import.meta.url), "utf8");
 const wasm = readFileSync(new URL("../embedded/solver.wasm", import.meta.url));
 const sha = (input) => createHash("sha256").update(input).digest();
 const prefix = "ab".repeat(76);
@@ -29,7 +29,7 @@ function fixture(mode, broken = false) {
     },
   };
   const status = {
-    dataset: { mode, proofpass: "login", endpoint: "/ajax", wasm: "/solver.wasm" },
+    dataset: { mode, hashgate: "login", endpoint: "/ajax", wasm: "/solver.wasm" },
     closest() { return form; },
   };
   vm.runInNewContext(js, {
@@ -51,13 +51,13 @@ test("WordPress submits once with the original button and a valid 14-bit SHA-256
   const f = fixture("enforce");
   assert.equal(f.requests.length, 0);
   await Promise.all([f.send(), f.send()]);
-  assert.deepEqual(f.requests, [["/ajax", "action=proofpass_challenge&form=login"], ["/solver.wasm", undefined]]);
+  assert.deepEqual(f.requests, [["/ajax", "action=hashgate_challenge&form=login"], ["/solver.wasm", undefined]]);
   assert.equal(f.submissions.length, 1);
   const [post] = f.submissions;
   assert.equal(post.button, "sign-in");
-  assert.equal(post.proofpass_ticket, ticket);
-  assert.match(post.proofpass_answer, /^[a-f0-9]{8}$/);
-  const digest = sha(sha(Buffer.from(prefix + post.proofpass_answer, "hex")));
+  assert.equal(post.hashgate_ticket, ticket);
+  assert.match(post.hashgate_answer, /^[a-f0-9]{8}$/);
+  const digest = sha(sha(Buffer.from(prefix + post.hashgate_answer, "hex")));
   assert.ok(digest.readUInt16LE(30) < 4);
   assert.equal(f.controls.size, 0);
 });

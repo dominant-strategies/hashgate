@@ -1,8 +1,8 @@
 {
-  "name": "@proofpass/widget",
+  "name": "@hashgate/widget",
   "version": "0.1.0",
-  "description": "First-party <proofpass-verify> Turnstile replacement form widget + server token verification helper.",
-  "homepage": "https://proofpass.org/products/form-verify",
+  "description": "First-party <hashgate-verify> Turnstile replacement form widget + server token verification helper.",
+  "homepage": "https://hashgate.org/products/form-verify",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
@@ -10,7 +10,7 @@
     ".": "./index.mjs"
   },
   "keywords": [
-    "proofpass",
+    "hashgate",
     "captcha-alternative",
     "turnstile-alternative",
     "recaptcha-alternative",

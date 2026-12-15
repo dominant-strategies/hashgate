@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dominant-strategies/proofpass/internal/verifier"
+	"github.com/dominant-strategies/hashgate/internal/verifier"
 )
 
 var maxTarget256 = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
@@ -197,7 +197,7 @@ func (l *Issuer) runStratumLoop() {
 			time.Sleep(5 * time.Second)
 			continue
 		}
-		_, _ = fmt.Fprintf(conn, `{"id":1,"method":"mining.subscribe","params":["proofpass/1.0"]}`+"\n")
+		_, _ = fmt.Fprintf(conn, `{"id":1,"method":"mining.subscribe","params":["hashgate/1.0"]}`+"\n")
 		_, _ = fmt.Fprintf(conn, `{"id":2,"method":"mining.authorize","params":[%q,"frequency=5"]}`+"\n", l.PayTo)
 
 		done := make(chan struct{})

@@ -16,18 +16,18 @@
 \usepackage{xurl}
 \usepackage[hidelinks]{hyperref}
 \hypersetup{
-  pdftitle={ProofPass | Decentralized Work-Based Defense for the Web},
+  pdftitle={HashGate | Decentralized Work-Based Defense for the Web},
   pdfauthor={Alan Orwick, Shreekara Shastry, Karl Kreder},
-  pdfsubject={ProofPass and capacity-aware HTTP admission},
+  pdfsubject={HashGate and capacity-aware HTTP admission},
   pdfkeywords={HTTP 402, proof of work, overload, admission control, merged mining, Scrypt, Quai Network}
 }
 \urlstyle{same}
 \setlength{\emergencystretch}{2em}
-\newcommand{\cf}{\textsc{ProofPass}\xspace}
+\newcommand{\cf}{\textsc{HashGate}\xspace}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 
-\title{\textbf{ProofPass}\\[3pt]\Large Decentralized Work-Based Defense for the Web}
+\title{\textbf{HashGate}\\[3pt]\Large Decentralized Work-Based Defense for the Web}
 \author{Alan Orwick \and Shreekara Shastry \and Karl Kreder}
 \date{Working paper \enspace$\cdot$\enspace December 2026}
 
@@ -111,7 +111,7 @@ The gateway supports SHA-256d and Litecoin-style Scrypt~\cite{percival2009,rfc79
 \label{fig:header}
 \end{figure}
 
-\paragraph{How ProofPass uses this.}
+\paragraph{How HashGate uses this.}
 For integer amount \(a\geq1\), the gateway accepts the little-endian score \(d\) when \(d\leq T_a=\lfloor 2^{256}/a\rfloor-1\) (Figure~\ref{fig:header}). Under independent uniform scores the per-trial probability is exactly \(\lfloor 2^{256}/a\rfloor/2^{256}\). For the power-of-two amounts below this equals \(1/a\). The trial count includes the winning hash. Passing this test establishes work eligibility. What the client can redeem depends on the route and available capacity.
 
 \section{System and threat model}
@@ -126,7 +126,7 @@ We distinguish new browser visits, visits with established sessions, and metered
 \paragraph{Protected resources.}
 The gateway controls concurrent origin work and can reject a request before forwarding its body. Header parsing, TLS, hashing, queue bookkeeping, and response bandwidth consume edge resources. Servers reached through a saturated access link need additional upstream protection. The relevant availability measure is completed legitimate requests by a deadline, including clients that time out or abandon a queue. An origin concurrency bound, by itself, places no lower bound on this measure.
 
-\section{ProofPass design}
+\section{HashGate design}
 \label{sec:design}
 
 \begin{figure}[tb]
@@ -166,7 +166,7 @@ The gateway controls concurrent origin work and can reject a request before forw
 \begin{scope}[on background layer]
   \node[draw=black!55, fill=black!4, rounded corners=4pt, inner sep=3.5mm, fit=(route)(commit)(state)(gwfloor)] (gw) {};
 \end{scope}
-\node[font=\scriptsize\itshape, anchor=south west, inner sep=1.6mm] at (gw.south west) {ProofPass gateway, run by the site operator};
+\node[font=\scriptsize\itshape, anchor=south west, inner sep=1.6mm] at (gw.south west) {HashGate gateway, run by the site operator};
 \node[draw=black!55, dashed, rounded corners=2pt, inner sep=0pt,
       fit={($(gw.south -| offer.center)+(-7mm,-9mm)$) ($(gw.south -| commit.center)+(7mm,-15mm)$)}] (pool) {};
 \node[font=\scriptsize, align=center] at (pool.center) {Quai mining pool (optional)};
@@ -342,13 +342,13 @@ We adapted the network draft's accounting~\cite{ppspec} to the local handler. Th
 \toprule
 Term & Increment at the HTTP boundary & Bytes \\
 \midrule
-\(C\) & Challenge response including body and offer & 27,043 \\
-\(R\) & Proof-bearing retry including host and signature & 1,538 \\
+\(C\) & Challenge response including body and offer & 27,119 \\
+\(R\) & Proof-bearing retry including host and signature & 1,537 \\
 \(G\) & Receipt and grant fields on the admitted response & 795 \\
 \(W\) & Cookie field on a subsequent visit & 330 \\
 \bottomrule
 \end{tabularx}
-\caption{Selected HTTP/1.1 fields from the release fixture. The injected body was 23,855 bytes. The separate Base64 offer value occupied 3,020 bytes.}
+\caption{Selected HTTP/1.1 fields from the release fixture. The injected body was 23,931 bytes. The separate Base64 offer value occupied 3,020 bytes.}
 \label{tab:bytes}
 \end{table}
 
@@ -541,23 +541,23 @@ Anubis deploys a browser challenge in front of websites~\cite{anubis}. Cap uses 
 
 The accompanying release includes the handler check, raw outcomes and source fingerprints. In an extracted source archive, run \code{node research/admission-check.mjs} from the software root. The published form profile is separate from the HTTP experiments. The randomized solver comparison remains an offline research artifact. Only Scrypt and SHA-256d are offered as gateway work profiles.
 
-The scripts in \path{x402-shield-planning/paper/} use the adjacent workspace trees \path{antiflare/proofpass/} and \path{arxtree-prototype/}. Use Node v24.22.1 to match the study. From the paper directory run the following offline commands. Each writes JSON to standard output.
+The scripts in \path{x402-shield-planning/paper/} use the adjacent workspace trees \path{antiflare/hashgate/} and \path{arxtree-prototype/}. Use Node v24.22.1 to match the study. From the paper directory run the following offline commands. Each writes JSON to standard output.
 \begin{quote}\small
 \code{node admission-check.mjs}\\
 \code{node work-distribution.mjs}\\
 \code{node solve-deadlines.mjs}
 \end{quote}
-The first records the source hashes and the handler outcomes. Repeating it with \code{-{}-standalone} selects the separate \path{proofpass/} checkout. The two directories contain the same gateway and client source bytes in this release. The repeated check detects packaging drift and supplies no independent replication. The second records the module hash, individual trials and model quantiles. The third reanalyzes \path{dist/matched-latency-results.json} from the epoch prototype. It checks ArxTree and the Equi-X effort predicate by default. For all proof checks append the paths to the matching HashWX WASM build and the native \code{equix\_bench} executable, in that order. The saved analysis used both. The HashWX binary came from Cap revision \code{74b567a3} and is identified by SHA-256 in the input.
+The first records the source hashes and the handler outcomes. Repeating it with \code{-{}-standalone} selects the separate \path{hashgate/} checkout. The two directories contain the same gateway and client source bytes in this release. The repeated check detects packaging drift and supplies no independent replication. The second records the module hash, individual trials and model quantiles. The third reanalyzes \path{dist/matched-latency-results.json} from the epoch prototype. It checks ArxTree and the Equi-X effort predicate by default. For all proof checks append the paths to the matching HashWX WASM build and the native \code{equix\_bench} executable, in that order. The saved analysis used both. The HashWX binary came from Cap revision \code{74b567a3} and is identified by SHA-256 in the input.
 
-The epoch prototype records the cached pilot in \path{dist/matched-cached-results.json} and the paired trials in \path{dist/admission-results.json}. Run \code{node bench/report.mjs -{}-check} there to check the generated tables against the archived data. The inputs in its \path{dist/} directory also include \path{proofpass-e2e-results.json}, \path{benchmark-results.json}, \path{cuda-benchmark-results.json} and \path{equix-comparison-results.json}. The HTTP and GPU figures use those historical measurements. The loopback harness imports the standalone gateway and injects the experimental verifiers. We did not rerun the network or GPU benchmarks. The fixed-tree copy in \path{antiflare/arxtree-prototype/} is incompatible with the epoch study. A release artifact should pin both source trees and all external dependencies.
+The epoch prototype records the cached pilot in \path{dist/matched-cached-results.json} and the paired trials in \path{dist/admission-results.json}. Run \code{node bench/report.mjs -{}-check} there to check the generated tables against the archived data. The inputs in its \path{dist/} directory also include \path{hashgate-e2e-results.json}, \path{benchmark-results.json}, \path{cuda-benchmark-results.json} and \path{equix-comparison-results.json}. The HTTP and GPU figures use those historical measurements. The loopback harness imports the standalone gateway and injects the experimental verifiers. We did not rerun the network or GPU benchmarks. The fixed-tree copy in \path{antiflare/arxtree-prototype/} is incompatible with the epoch study. A release artifact should pin both source trees and all external dependencies.
 
 \small
 \begin{thebibliography}{99}
 
 \bibitem{ppspec}
 Dominant Strategies.
-\newblock ProofPass network design, CF-STD-2026.12, revision
-\href{https://github.com/dominant-strategies/proofpass-spec/tree/e202aeedb98ab7b73b9811a4deb7aa66797cedc1}{e202aee}, 2026.
+\newblock HashGate network design, CF-STD-2026.12, revision
+\href{https://github.com/dominant-strategies/hashgate-spec/tree/e202aeedb98ab7b73b9811a4deb7aa66797cedc1}{e202aee}, 2026.
 \newblock Admission overhead, settlement ownership and independent edge operation.
 
 \bibitem{juels1999}

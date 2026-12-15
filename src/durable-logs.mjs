@@ -6,7 +6,7 @@ export function createDurableLogs(directory, { maxFileBytes = 16 * 1024 * 1024, 
   if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes <= 0 || !Number.isInteger(files) || files < 2 || files > 30 ||
       !Number.isSafeInteger(maxPendingBytes) || maxPendingBytes <= 0) throw new Error("Invalid log retention limits");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const base = path.join(directory, "proofpass.jsonl");
+  const base = path.join(directory, "hashgate.jsonl");
   let pending = [];
   let bytes = 0;
   let running;

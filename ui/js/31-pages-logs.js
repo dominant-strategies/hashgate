@@ -112,7 +112,7 @@ function logsPage(type) {
         const q = new URLSearchParams({ type, limit: "100" });
         for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
         for (const [k, v] of Object.entries(extra ?? {})) q.set(k, String(v));
-        return `/__proofpass/logs?${q}`;
+        return `/__hashgate/logs?${q}`;
       }
       async function load(mode) {
         if (st.loading) return;
@@ -202,7 +202,7 @@ function logsPage(type) {
       function exportRows(fmt) {
         if (!st.rows.length) return toast("Nothing to export", true);
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        if (fmt === "json") return download(`proofpass-${type}-${stamp}.json`, JSON.stringify(st.rows, null, 2));
+        if (fmt === "json") return download(`hashgate-${type}-${stamp}.json`, JSON.stringify(st.rows, null, 2));
         const cols = isAudit ? ["id", "ts", "action", "detail", "actor"] : ["id", "ts", "ip", "country", "method", "host", "path", "query", "status", "outcome", "action", "detail", "lane", "route", "ms", "bot", "ua", "synthetic", ...(isSec ? ["category", "severity", "rule"] : [])];
         const cell = (v) => {
           let x = Array.isArray(v) ? v.join(" ") : String(v ?? "");
@@ -210,7 +210,7 @@ function logsPage(type) {
           return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
         };
         const lines = [cols.join(","), ...st.rows.map((r) => cols.map((c) => cell(c === "ts" ? new Date(r.ts).toISOString() : r[c])).join(","))];
-        download(`proofpass-${type}-${stamp}.csv`, lines.join("\n"), "text/csv");
+        download(`hashgate-${type}-${stamp}.csv`, lines.join("\n"), "text/csv");
       }
       reload();
       return {

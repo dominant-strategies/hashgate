@@ -25,10 +25,10 @@
     throw Error("Work budget exhausted");
   }
 
-  for (const status of document.querySelectorAll("[data-proofpass]")) {
+  for (const status of document.querySelectorAll("[data-hashgate]")) {
     const form = status.closest("form");
-    if (!form || form.dataset.proofpassReady) continue;
-    form.dataset.proofpassReady = "1";
+    if (!form || form.dataset.hashgateReady) continue;
+    form.dataset.hashgateReady = "1";
     const config = status.dataset;
     let checking = false;
     let resubmitting = false;
@@ -48,7 +48,7 @@
         const [job, bytes] = await Promise.all([
           fetch(config.endpoint, {
             method: "POST", signal, cache: "no-store", credentials: "same-origin",
-            body: new URLSearchParams({ action: "proofpass_challenge", form: config.proofpass }),
+            body: new URLSearchParams({ action: "hashgate_challenge", form: config.hashgate }),
           }).then((r) => r.json()),
           fetch(config.wasm, { signal, credentials: "same-origin" }).then((r) => r.arrayBuffer()),
         ]);
@@ -57,7 +57,7 @@
         for (const [key, value] of Object.entries({ ticket, answer })) {
           const input = document.createElement("input");
           input.type = "hidden";
-          input.name = "proofpass_" + key;
+          input.name = "hashgate_" + key;
           input.value = value;
           form.append(input);
           controls.push(input);

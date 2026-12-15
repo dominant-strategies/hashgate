@@ -131,7 +131,7 @@ async function checkAlerts() {
   try {
     const seen = PREF.get(ALERT_SEEN_KEY, 0);
     if (t.lastSecurityId <= seen && S.alerts.length) return;
-    const r = await api("/__proofpass/logs?type=security&severity=high&limit=20");
+    const r = await api("/__hashgate/logs?type=security&severity=high&limit=20");
     if (!r.ok) return;
     S.alerts = r.json.entries ?? [];
     const unseen = S.alerts.filter((e) => e.id > seen).length;
@@ -194,7 +194,7 @@ function openAcct() {
       icon("check"),
     ),
     h("div", { class: "pop-row", onclick: () => (closeOverlay(), window.open("/", "_blank", "noopener")) }, icon("external"), h("div", { class: "m" }, h("div", { text: "Open protected site" }), h("div", { text: "Test the 402 gate in a new tab" }))),
-    h("div", { class: "pop-row", onclick: () => (closeOverlay(), addNodeModal()) }, icon("plus"), h("div", { class: "m" }, h("div", { text: "Add a node" }), h("div", { text: "Run another ProofPass edge" }))),
+    h("div", { class: "pop-row", onclick: () => (closeOverlay(), addNodeModal()) }, icon("plus"), h("div", { class: "m" }, h("div", { text: "Add a node" }), h("div", { text: "Run another HashGate edge" }))),
   );
   const r = $("#acct-btn").getBoundingClientRect();
   panel.style.top = `${r.bottom + 6}px`;
@@ -217,7 +217,7 @@ function openAvatar() {
 
 // ---------- boot ----------
 function takeFragmentToken() {
-  // #token=… (printed by `proofpass demo`) signs this tab in, then is scrubbed from the URL/history.
+  // #token=… (printed by `hashgate demo`) signs this tab in, then is scrubbed from the URL/history.
   const m = location.hash.match(/(?:^#|[&?])token=([^&]+)/);
   if (!m) return;
   let tok = "";

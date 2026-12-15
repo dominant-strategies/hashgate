@@ -1,4 +1,4 @@
-# ProofPass for WordPress
+# HashGate for WordPress
 
 Stop bots, spam and automated abuse without making your visitors solve CAPTCHAs.
 
@@ -13,11 +13,11 @@ npm run build
 npm run build:wordpress
 ```
 
-Upload `dist/proofpass.zip` via **Plugins → Add New Plugin → Upload Plugin**. The packaging step includes the shared WebAssembly solver, source and license notices. Copying the plugin source directory alone omits the generated solver.
+Upload `dist/hashgate.zip` via **Plugins → Add New Plugin → Upload Plugin**. The packaging step includes the shared WebAssembly solver, source and license notices. Copying the plugin source directory alone omits the generated solver.
 
-Keep a signed-in administrator session open. Select forms under **Settings → ProofPass**, leave **Observe** on, clear caches and use a private window to submit each form. Refresh settings and check the last result for each selected form. Enable **Enforce** only once these checks pass. Clear page caches after changing mode or form coverage.
+Keep a signed-in administrator session open. Select forms under **Settings → HashGate**, leave **Observe** on, clear caches and use a private window to submit each form. Refresh settings and check the last result for each selected form. Enable **Enforce** only once these checks pass. Clear page caches after changing mode or form coverage.
 
-To recover, deactivate the plugin or add `define('PROOFPASS_DISABLE', true);` to `wp-config.php` before WordPress loads. For scope, browser support and data retention see the [plugin readme](proofpass/readme.txt).
+To recover, deactivate the plugin or add `define('HASHGATE_DISABLE', true);` to `wp-config.php` before WordPress loads. For scope, browser support and data retention see the [plugin readme](hashgate/readme.txt).
 
 ## Acceptance checks
 

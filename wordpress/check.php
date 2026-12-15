@@ -17,7 +17,7 @@ $wpdb = new class {
         return 1;
     }
 };
-require __DIR__ . '/proofpass/proofpass.php';
+require __DIR__ . '/hashgate/hashgate.php';
 function expect_result($got, $expected) {
     if ($got !== $expected) throw new RuntimeException('Unexpected verifier result');
 }
@@ -25,7 +25,7 @@ $prefix = str_repeat('ab', 76);
 function ticket($stamp) {
     global $prefix;
     $payload = $stamp . '.' . $prefix;
-    return $payload . '.' . ProofPass\sign('login', $payload);
+    return $payload . '.' . HashGate\sign('login', $payload);
 }
 for ($n = 0; $n < 262144; ++$n) {
     $bytes = pack('V', $n);
@@ -34,11 +34,11 @@ for ($n = 0; $n < 262144; ++$n) {
 }
 $answer = bin2hex($bytes);
 $valid = ticket(time());
-expect_result(ProofPass\consume('comment', $valid, $answer), false);
-expect_result(ProofPass\consume('login', ticket(time() - 181), $answer), false);
-expect_result(ProofPass\consume('login', ticket(time() + 60), $answer), false);
-expect_result(ProofPass\consume('login', $valid . 'x', $answer), false);
-expect_result(ProofPass\consume('login', $valid, 'bad'), false);
-expect_result(ProofPass\consume('login', $valid, $answer), true);
-expect_result(ProofPass\consume('login', $valid, $answer), false);
+expect_result(HashGate\consume('comment', $valid, $answer), false);
+expect_result(HashGate\consume('login', ticket(time() - 181), $answer), false);
+expect_result(HashGate\consume('login', ticket(time() + 60), $answer), false);
+expect_result(HashGate\consume('login', $valid . 'x', $answer), false);
+expect_result(HashGate\consume('login', $valid, 'bad'), false);
+expect_result(HashGate\consume('login', $valid, $answer), true);
+expect_result(HashGate\consume('login', $valid, $answer), false);
 echo "WordPress ticket checks passed\n";

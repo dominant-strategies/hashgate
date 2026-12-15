@@ -1,6 +1,6 @@
-# ProofPass release profile
+# HashGate release profile
 
-The comparison baseline is [dominant-strategies/proofpass-spec at e202aee](https://github.com/dominant-strategies/proofpass-spec/tree/e202aeedb98ab7b73b9811a4deb7aa66797cedc1), identified as CF-STD-2026.12. This is a design draft. Version 0.1.0 is the software preview. The wire envelope stays at x402 version 2. We retained the upstream design identifier for traceability.
+The comparison baseline is [dominant-strategies/hashgate-spec at e202aee](https://github.com/dominant-strategies/hashgate-spec/tree/e202aeedb98ab7b73b9811a4deb7aa66797cedc1), identified as CF-STD-2026.12. This is a design draft. Version 0.1.0 is the software preview. The wire envelope stays at x402 version 2. We retained the upstream design identifier for traceability.
 
 ## What changed
 
@@ -16,13 +16,13 @@ The earlier local draft led with single-node admission and a seven-layer archite
 | Payments and stream top-ups | Cumulative HMAC vouchers simulate channel accounting locally. Optional upstream job submission is independent of the HTTP outcome. | Funded channels, durable reservations, metering, withdrawal locks and claims remain proposals. No payout is promised. |
 | Protected cache and operator disputes | The gateway controls access to an origin and runs a post-admission pattern filter. The local proxy has no certified shared cache. | Put admission before fresh, stale and range hits. Implement signed manifests, lease expiry, receipt verification and dispute tests before enabling shared caching. |
 | DNS, tunnels and lower layers | The Node gateway can use a Unix socket and an outbound SSH connection to one trusted gateway. Go has a Caddy integration. | Independent authoritative DNS, multi-ASN routing, relay separation, keyless TLS, upstream scrubbing and both TCP proposals require additional infrastructure. |
-| WordPress | Separate `proofpass/wp-v1` profile verifies a short local SHA-256d challenge in PHP. No cross-site credential, account, job source or payment. | Test on live WordPress installations with realistic themes and caches. The plugin does not implement the gateway wire protocol. |
+| WordPress | Separate `hashgate/wp-v1` profile verifies a short local SHA-256d challenge in PHP. No cross-site credential, account, job source or payment. | Test on live WordPress installations with realistic themes and caches. The plugin does not implement the gateway wire protocol. |
 
 ## Evidence to reproduce
 
 From the repository root run `node research/admission-check.mjs`. [Recorded outcomes](../research/admission-results.json) include hashes of the exact server and generated client. The test uses in-process request streams and synthetic jobs. The 32 one-slot voucher races exercise 256 initial attempts, of which 224 are deferred. All 224 succeeded when retried unchanged after release.
 
-The [working paper](../research/proofpass-paper.pdf) separates those checks from the historical timing pilots. The new HTTP/1.1 fixture counted 27,043 challenge bytes, 1,538 retry bytes, 795 receipt and grant bytes, and 330 cookie bytes. These are selected fields for one uncompressed request shape. Header compression, automatic server fields and transport framing change the result.
+The [working paper](../research/hashgate-paper.pdf) separates those checks from the historical timing pilots. The new HTTP/1.1 fixture counted 27,119 challenge bytes, 1,537 retry bytes, 795 receipt and grant bytes, and 330 cookie bytes. These are selected fields for one uncompressed request shape. Header compression, automatic server fields and transport framing change the result.
 
 ## Deployment decision
 

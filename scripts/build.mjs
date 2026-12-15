@@ -50,7 +50,7 @@ assert.notEqual(hit, 0n, "WASM solve_work_batch must find Scrypt solution");
 writeFileSync(path.join(embedded, "solver.wasm"), wasmBytes);
 const wasmBase64 = Buffer.from(wasmBytes).toString("base64");
 
-// 2. Shared solver + fetch runtime (@proofpass/fetch)
+// 2. Shared solver + fetch runtime (@hashgate/fetch)
 const SHARED_SOLVER_JS = `
 const WASM_B64 = "${wasmBase64}";
 const SUPPORTED_PROFILES = ["quai/scrypt-v1", "quai/sha256d-v1"];
@@ -369,7 +369,7 @@ export async function solveWorkOffer(offer, { maxMilliseconds = 15000, workers, 
   });
 }
 
-export async function proofPassFetch(input, init = {}, options = {}) {
+export async function hashGateFetch(input, init = {}, options = {}) {
   // A queued browser may receive a grant on a 503. A metered 503 may spend nothing.
   function hasReceipt(response, offer) {
     try {
@@ -455,25 +455,25 @@ export async function proofPassFetch(input, init = {}, options = {}) {
   return paid;
 }
 
-export const x402Fetch = proofPassFetch;
+export const x402Fetch = hashGateFetch;
 `.trim();
 
-writeFileSync(path.join(embedded, "proofpass-fetch.mjs"), SHARED_SOLVER_JS + "\n");
+writeFileSync(path.join(embedded, "hashgate-fetch.mjs"), SHARED_SOLVER_JS + "\n");
 writeFileSync(path.join(root, "packages", "fetch", "index.mjs"), SHARED_SOLVER_JS + "\n");
 writeFileSync(
   path.join(root, "packages", "fetch", "package.json"),
   JSON.stringify(
     {
-      name: "@proofpass/fetch",
+      name: "@hashgate/fetch",
       version: "0.1.0",
-      description: "Auto-paying HTTP 402 fetch() client for ProofPass (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
-      homepage: "https://proofpass.org/guides/http-402-paid-api",
+      description: "Auto-paying HTTP 402 fetch() client for HashGate (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
+      homepage: "https://hashgate.org/guides/http-402-paid-api",
       license: "Apache-2.0",
       type: "module",
       main: "./index.mjs",
       exports: { ".": "./index.mjs" },
       keywords: [
-        "proofpass",
+        "hashgate",
         "http-402",
         "x402",
         "proof-of-work",
@@ -491,7 +491,7 @@ writeFileSync(
 
 // 3. Build self-contained <24 KB HTML 402 interstitial (embedded/interstitial.html)
 // The page only solves its own challenge, so it inlines the solver without the API-client helpers
-// (solveViaLocalMiner, proofPassFetch, x402Fetch) that packages/fetch exports.
+// (solveViaLocalMiner, hashGateFetch, x402Fetch) that packages/fetch exports.
 function withoutTopLevel(src, startMarker, endMarker) {
   const from = src.indexOf(startMarker);
   const to = endMarker ? src.indexOf(endMarker, from) : src.length;
@@ -499,20 +499,20 @@ function withoutTopLevel(src, startMarker, endMarker) {
   return src.slice(0, from) + src.slice(to);
 }
 const INTERSTITIAL_SOLVER_JS = withoutTopLevel(
-  withoutTopLevel(SHARED_SOLVER_JS, "export async function proofPassFetch(", null),
+  withoutTopLevel(SHARED_SOLVER_JS, "export async function hashGateFetch(", null),
   "export async function solveViaLocalMiner(",
   "const WORKER_SCRIPT = ",
 )
   .replace(/^export /gm, "")
   .replace(/^[ \t]+/gm, "")
   .replace(/\n{2,}/g, "\n");
-assert.ok(!/solveViaLocalMiner|proofPassFetch/.test(INTERSTITIAL_SOLVER_JS), "interstitial solver still has API-client helpers");
+assert.ok(!/solveViaLocalMiner|hashGateFetch/.test(INTERSTITIAL_SOLVER_JS), "interstitial solver still has API-client helpers");
 const INTERSTITIAL_HTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Verifying connection · ProofPass</title>
+  <title>Verifying connection · HashGate</title>
   <!--__X402_OG_META__-->
   <style>
     :root {
@@ -557,8 +557,8 @@ const INTERSTITIAL_HTML = `<!doctype html>
 <body>
   <main class="card" role="status" aria-live="polite">
     <div class="top">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M14 11H36Q42 11 46 14L31 29L24 22L19 27L31 39L51 19C59 31 50 45 36 45H26L14 57Z"/></svg>
-      ProofPass<span class="tag">HTTP 402</span>
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" fill-rule="evenodd" d="M17 52V30H11V24H17.13A15 15 0 0 1 46.87 24H53V30H47V37H53V43H47V52H40V43H36V37H40V30H24V37H28V43H24V52H17ZM24.25 24H39.75A8 8 0 0 0 24.25 24Z"/></svg>
+      HashGate<span class="tag">HTTP 402</span>
     </div>
     <div class="in">
       <div class="host" id="host"></div>
@@ -570,10 +570,10 @@ const INTERSTITIAL_HTML = `<!doctype html>
         <span id="meta-right"></span>
       </div>
       <button id="retry-btn" hidden>Try again</button>
-      <noscript><p><a href="/__proofpass/no-wasm">JavaScript is off. Continue through the low-rate queue →</a></p></noscript>
+      <noscript><p><a href="/__hashgate/no-wasm">JavaScript is off. Continue through the low-rate queue →</a></p></noscript>
     </div>
   </main>
-  <footer>Protected by ProofPass. No account, no tracking cookies.</footer>
+  <footer>Protected by HashGate. No account, no tracking cookies.</footer>
   <script id="x402-challenge" type="application/json">__X402_CHALLENGE_JSON__</script>
   <script type="module">
 ${INTERSTITIAL_SOLVER_JS}
@@ -599,7 +599,7 @@ async function runUnlock(attempt = 1) {
     $("spin").className = "spinner";
     $("title").textContent = "WebAssembly disabled";
     $("desc").textContent = "Entering low-rate browser queue (Lockdown / no-WASM fallback)…";
-    location.replace("/__proofpass/no-wasm?return=" + encodeURIComponent(location.pathname + location.search));
+    location.replace("/__hashgate/no-wasm?return=" + encodeURIComponent(location.pathname + location.search));
     return;
   }
   $("retry-btn").hidden = true;
@@ -697,11 +697,11 @@ const COMPACT_INTERSTITIAL_HTML = INTERSTITIAL_HTML.replace(/^[ \t]+/gm, "")
   .replace(/<style>([\s\S]*?)<\/style>/, (_, css) => "<style>" + css.replace(/\s+/g, " ").replace(/\s*([{}:;,])\s*/g, "$1").replace(/;}/g, "}").trim() + "</style>");
 writeFileSync(path.join(embedded, "interstitial.html"), COMPACT_INTERSTITIAL_HTML);
 
-// 4. Build Embeddable Turnstile Form Widget (<proofpass-verify> — @proofpass/widget)
+// 4. Build Embeddable Turnstile Form Widget (<hashgate-verify> — @hashgate/widget)
 const WIDGET_JS = `
 ${SHARED_SOLVER_JS}
 
-export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+export class HashGateVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
   static get observedAttributes() {
     return ["challenge-url", "field-name", "auto", "attribution"];
   }
@@ -724,7 +724,7 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
   }
 
   get challengeUrl() {
-    return this.getAttribute("challenge-url") || "/__proofpass/challenge";
+    return this.getAttribute("challenge-url") || "/__hashgate/challenge";
   }
 
   ensureHiddenInput(val) {
@@ -764,8 +764,8 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
 
     const brandHtml =
       this.getAttribute("attribution") === "true"
-        ? '<a href="https://proofpass.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">PROOFPASS</a>'
-        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>';
+        ? '<a href="https://hashgate.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">HASHGATE</a>'
+        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">HASHGATE</div>';
 
     this._box.innerHTML = \`
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
@@ -812,7 +812,7 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
       this.ensureHiddenInput(data.token);
       const ms = Math.round(performance.now() - started);
       this.render("verified", \`Solved in \${ms} ms (\${guesses.toLocaleString()} hashes)\`);
-      this.dispatchEvent(new CustomEvent("proofpass:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
+      this.dispatchEvent(new CustomEvent("hashgate:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
       return data.token;
     } catch (err) {
       this.render("error", err instanceof Error ? err.message : String(err));
@@ -823,8 +823,8 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
   }
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("proofpass-verify")) {
-  customElements.define("proofpass-verify", ProofPassVerifyElement);
+if (typeof customElements !== "undefined" && !customElements.get("hashgate-verify")) {
+  customElements.define("hashgate-verify", HashGateVerifyElement);
 }
 
 export async function verifyFormToken(verifyEndpoint, token) {
@@ -844,16 +844,16 @@ writeFileSync(
   path.join(root, "packages", "widget", "package.json"),
   JSON.stringify(
     {
-      name: "@proofpass/widget",
+      name: "@hashgate/widget",
       version: "0.1.0",
-      description: "First-party <proofpass-verify> Turnstile replacement form widget + server token verification helper.",
-      homepage: "https://proofpass.org/products/form-verify",
+      description: "First-party <hashgate-verify> Turnstile replacement form widget + server token verification helper.",
+      homepage: "https://hashgate.org/products/form-verify",
       license: "Apache-2.0",
       type: "module",
       main: "./index.mjs",
       exports: { ".": "./index.mjs" },
       keywords: [
-        "proofpass",
+        "hashgate",
         "captcha-alternative",
         "turnstile-alternative",
         "recaptcha-alternative",
@@ -875,9 +875,9 @@ assert.ok(rawBytes < 24 * 1000, `interstitial.html must be <24 KB raw (got ${raw
 // Admin console: ui/ → embedded/dashboard.html (Node) + internal/dashboard/console.html (Go embed)
 const consoleBuild = buildConsole({ quiet: true });
 
-console.log(`Built ProofPass embedded & client artifacts:`);
+console.log(`Built HashGate embedded & client artifacts:`);
 console.log(`  • solver.wasm:            ${wasmBytes.byteLength.toLocaleString()} bytes`);
-console.log(`  • proofpass-fetch.mjs: ${Buffer.byteLength(SHARED_SOLVER_JS).toLocaleString()} bytes`);
+console.log(`  • hashgate-fetch.mjs: ${Buffer.byteLength(SHARED_SOLVER_JS).toLocaleString()} bytes`);
 console.log(`  • widget.js:              ${Buffer.byteLength(WIDGET_JS).toLocaleString()} bytes`);
 console.log(`  • interstitial.html:      ${rawBytes.toLocaleString()} bytes raw (${gzBytes.toLocaleString()} bytes gzipped)`);
 console.log(`  • dashboard.html:         ${consoleBuild.raw.toLocaleString()} bytes raw (${consoleBuild.gz.toLocaleString()} bytes gzipped) admin console`);

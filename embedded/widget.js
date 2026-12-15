@@ -315,7 +315,7 @@ export async function solveWorkOffer(offer, { maxMilliseconds = 15000, workers, 
   });
 }
 
-export async function proofPassFetch(input, init = {}, options = {}) {
+export async function hashGateFetch(input, init = {}, options = {}) {
   // A queued browser may receive a grant on a 503. A metered 503 may spend nothing.
   function hasReceipt(response, offer) {
     try {
@@ -401,9 +401,9 @@ export async function proofPassFetch(input, init = {}, options = {}) {
   return paid;
 }
 
-export const x402Fetch = proofPassFetch;
+export const x402Fetch = hashGateFetch;
 
-export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
+export class HashGateVerifyElement extends (typeof HTMLElement !== "undefined" ? HTMLElement : class {}) {
   static get observedAttributes() {
     return ["challenge-url", "field-name", "auto", "attribution"];
   }
@@ -426,7 +426,7 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
   }
 
   get challengeUrl() {
-    return this.getAttribute("challenge-url") || "/__proofpass/challenge";
+    return this.getAttribute("challenge-url") || "/__hashgate/challenge";
   }
 
   ensureHiddenInput(val) {
@@ -466,8 +466,8 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
 
     const brandHtml =
       this.getAttribute("attribution") === "true"
-        ? '<a href="https://proofpass.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">PROOFPASS</a>'
-        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">PROOFPASS</div>';
+        ? '<a href="https://hashgate.org" target="_blank" rel="noopener" style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);text-decoration:none;">HASHGATE</a>'
+        : '<div style="font-size:10px;font-weight:700;letter-spacing:0.03em;color:var(--focus,#2563eb);">HASHGATE</div>';
 
     this._box.innerHTML = `
       <style>@keyframes cfwspin{to{transform:rotate(360deg)}}</style>
@@ -514,7 +514,7 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
       this.ensureHiddenInput(data.token);
       const ms = Math.round(performance.now() - started);
       this.render("verified", `Solved in ${ms} ms (${guesses.toLocaleString()} hashes)`);
-      this.dispatchEvent(new CustomEvent("proofpass:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
+      this.dispatchEvent(new CustomEvent("hashgate:verified", { detail: { token: data.token, elapsedMs: ms, guesses }, bubbles: true }));
       return data.token;
     } catch (err) {
       this.render("error", err instanceof Error ? err.message : String(err));
@@ -525,8 +525,8 @@ export class ProofPassVerifyElement extends (typeof HTMLElement !== "undefined" 
   }
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("proofpass-verify")) {
-  customElements.define("proofpass-verify", ProofPassVerifyElement);
+if (typeof customElements !== "undefined" && !customElements.get("hashgate-verify")) {
+  customElements.define("hashgate-verify", HashGateVerifyElement);
 }
 
 export async function verifyFormToken(verifyEndpoint, token) {

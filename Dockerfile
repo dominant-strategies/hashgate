@@ -1,4 +1,4 @@
-# Multi-stage ProofPass container (embeds 3.1 KB WASM solver, <24 KB 402 page, <proofpass-verify> widget, and Caddy v2 auto-TLS)
+# Multi-stage HashGate container (embeds 3.1 KB WASM solver, <24 KB 402 page, <hashgate-verify> widget, and Caddy v2 auto-TLS)
 FROM node:22-alpine AS wasm-builder
 WORKDIR /src
 COPY package.json ./
@@ -17,8 +17,8 @@ COPY issuer ./issuer
 COPY embedded/assets.go ./embedded/assets.go
 COPY --from=wasm-builder /src/embedded ./embedded
 RUN xcaddy build \
-    --with github.com/dominant-strategies/proofpass/caddy=/src/caddy \
-    --with github.com/dominant-strategies/proofpass=/src
+    --with github.com/dominant-strategies/hashgate/caddy=/src/caddy \
+    --with github.com/dominant-strategies/hashgate=/src
 
 FROM caddy:2.9-alpine
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy

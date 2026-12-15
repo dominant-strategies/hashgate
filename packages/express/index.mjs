@@ -2,9 +2,9 @@ import { ensurePayToWallet, inspectWaf, verifyWorkProof } from "../../src/server
 import { randomBytes } from "node:crypto";
 
 /**
- * In-process Express / Connect middleware enforcing ProofPass HTTP 402 work admission and post-gate WAF.
+ * In-process Express / Connect middleware enforcing HashGate HTTP 402 work admission and post-gate WAF.
  */
-export function proofPassExpress({
+export function hashGateExpress({
   payTo = "",
   walletPath = "",
   profile = "quai/scrypt-v1",

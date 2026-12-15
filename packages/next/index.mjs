@@ -1,9 +1,9 @@
 /**
- * Next.js / Vercel Web-Fetch Middleware for ProofPass (`middleware.ts`).
- * Delegates job issuance and atomic proof consumption to an authenticated ProofPass
+ * Next.js / Vercel Web-Fetch Middleware for HashGate (`middleware.ts`).
+ * Delegates job issuance and atomic proof consumption to an authenticated HashGate
  * or x402.qu.ai facilitator backend while issuing host-only HttpOnly `x402_access` session grants.
  */
-export function createProofPassNextMiddleware({
+export function createHashGateNextMiddleware({
   payTo,
   amount = "1024",
   profile = "quai/scrypt-v1",
@@ -11,7 +11,7 @@ export function createProofPassNextMiddleware({
   enforcement = "enforce",
   protectedPrefixes = ["/"],
   bypassPrefixes = ["/_next/", "/favicon.ico", "/robots.txt", "/.well-known/"],
-  cookieSecret = typeof process !== "undefined" ? process.env?.PROOFPASS_COOKIE_SECRET : undefined,
+  cookieSecret = typeof process !== "undefined" ? process.env?.HASHGATE_COOKIE_SECRET : undefined,
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (
@@ -20,7 +20,7 @@ export function createProofPassNextMiddleware({
     cookieSecret === "change-me-32-byte-secret"
   ) {
     throw new Error(
-      "proofpass: cookieSecret (>= 32 chars, or PROOFPASS_COOKIE_SECRET env var) is required and must not use a placeholder secret",
+      "hashgate: cookieSecret (>= 32 chars, or HASHGATE_COOKIE_SECRET env var) is required and must not use a placeholder secret",
     );
   }
 
@@ -50,7 +50,7 @@ export function createProofPassNextMiddleware({
     return "/" + parts.join("/");
   }
 
-  return async function proofPassMiddleware(request) {
+  return async function hashGateMiddleware(request) {
     const url = new URL(request.url);
     const cleanPath = normalizePathname(url.pathname);
     if (bypassPrefixes.some((p) => cleanPath.startsWith(p))) return null;

@@ -1,10 +1,10 @@
-module github.com/dominant-strategies/proofpass/caddy
+module github.com/dominant-strategies/hashgate/caddy
 
 go 1.23
 
 require (
 	github.com/caddyserver/caddy/v2 v2.9.1
-	github.com/dominant-strategies/proofpass v0.1.0
+	github.com/dominant-strategies/hashgate v0.1.0
 )
 
-replace github.com/dominant-strategies/proofpass => ../
+replace github.com/dominant-strategies/hashgate => ../

@@ -4,9 +4,9 @@
   "voucherSettlement": "local-hmac simulation",
   "node": "v24.22.1",
   "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
-  "source": "proofpass",
-  "gatewaySourceSha256": "c77c6cd3c573492d205a4e7b1c5818e11b8be31c9c067358034b8325b7ba7768",
-  "clientSourceSha256": "2b9d1b85f015cf69f3ead2df77fb9698415f191f621f806347ce27ee041c81be",
+  "source": "hashgate",
+  "gatewaySourceSha256": "7178da017ca0ca712a7b2d866d86e4d677345d1df8b1bbee1cdd5b6a3e0a0b1f",
+  "clientSourceSha256": "3e8bf337e3a7d0a458a180af7884c578c17973b86f054b6604cde6333dd5e700",
   "independentGateways": {
     "meteredWorkTargets": [
       32,
@@ -17,10 +17,10 @@
     "otherEdgeRetry": 402
   },
   "http1Fixture": {
-    "challengeBytes": 27043,
-    "bodyBytes": 23855,
+    "challengeBytes": 27119,
+    "bodyBytes": 23931,
     "offerBytes": 3020,
-    "retryBytes": 1538,
+    "retryBytes": 1537,
     "grantBytes": 795,
     "cookieBytes": 330
   },

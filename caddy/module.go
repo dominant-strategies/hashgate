@@ -1,4 +1,4 @@
-package caddyproofpass
+package caddyhashgate
 
 import (
 	"context"
@@ -10,17 +10,17 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
-	"github.com/dominant-strategies/proofpass/internal/proxy"
+	"github.com/dominant-strategies/hashgate/internal/proxy"
 )
 
 type nextCtxKey struct{}
 
 func init() {
 	caddy.RegisterModule(Middleware{})
-	httpcaddyfile.RegisterHandlerDirective("proofpass", parseCaddyfile)
+	httpcaddyfile.RegisterHandlerDirective("hashgate", parseCaddyfile)
 }
 
-// Middleware implements ProofPass's HTTP 402 proof-of-work gate, pattern filter, and concurrency hold for Caddy v2.
+// Middleware implements HashGate's HTTP 402 proof-of-work gate, pattern filter, and concurrency hold for Caddy v2.
 type Middleware struct {
 	OwnerID           string `json:"owner_id,omitempty"`
 	Network           string `json:"network,omitempty"`
@@ -42,7 +42,7 @@ type Middleware struct {
 
 func (Middleware) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{
-		ID:  "http.handlers.proofpass",
+		ID:  "http.handlers.hashgate",
 		New: func() caddy.Module { return new(Middleware) },
 	}
 }

@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { verifyWorkProof } from "../src/server.mjs";
-import { buildWorkHeader, targetBytesLE } from "../embedded/proofpass-fetch.mjs";
+import { verifyWorkProof } from "../../hashgate/src/server.mjs";
+import { buildWorkHeader, targetBytesLE } from "../../hashgate/embedded/hashgate-fetch.mjs";
 
-const solver = readFileSync(new URL("../embedded/solver.wasm", import.meta.url));
+const solver = readFileSync(new URL("../../hashgate/embedded/solver.wasm", import.meta.url));
 const { instance } = await WebAssembly.instantiate(solver);
 const wasm = instance.exports;
 const memory = new Uint8Array(wasm.memory.buffer);
