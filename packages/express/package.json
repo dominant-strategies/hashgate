@@ -1,9 +1,20 @@
 {
-  "name": "@proofpass/express",
+  "name": "@hashgate/express",
   "version": "0.1.0",
-  "description": "Express / Node HTTP middleware for ProofPass (Tools 1-7 in-process).",
+  "description": "Express / Node HTTP middleware for HashGate (HTTP 402 browser proofs, form widget, post-gate filter, and FIFO waiting room).",
+  "homepage": "https://hashgate.org/deploy",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
-  "exports": { ".": "./index.mjs" }
+  "exports": { ".": "./index.mjs" },
+  "keywords": [
+    "hashgate",
+    "express",
+    "express-middleware",
+    "bot-protection",
+    "captcha-alternative",
+    "http-402",
+    "proof-of-work",
+    "rate-limiting"
+  ]
 }

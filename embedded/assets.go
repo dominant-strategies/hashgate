@@ -8,7 +8,7 @@ var SolverWASM []byte
 //go:embed interstitial.html
 var InterstitialHTML []byte
 
-//go:embed proofpass-fetch.mjs
+//go:embed hashgate-fetch.mjs
 var FetchHelperJS []byte
 
 //go:embed widget.js

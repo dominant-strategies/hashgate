@@ -1,9 +1,20 @@
 {
-  "name": "@proofpass/next",
+  "name": "@hashgate/next",
   "version": "0.1.0",
-  "description": "Next.js & Vercel routing middleware adapter for ProofPass (HTTP 402 browser WASM gate, bot step-up, and API Shield).",
+  "description": "Next.js & Vercel routing middleware adapter for HashGate (HTTP 402 browser WASM gate, bot step-up, and API Shield).",
+  "homepage": "https://hashgate.org/guides/nextjs-bot-protection",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
-  "exports": { ".": "./index.mjs" }
+  "exports": { ".": "./index.mjs" },
+  "keywords": [
+    "hashgate",
+    "nextjs",
+    "nextjs-middleware",
+    "bot-protection",
+    "captcha-alternative",
+    "http-402",
+    "proof-of-work",
+    "vercel"
+  ]
 }

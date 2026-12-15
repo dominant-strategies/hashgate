@@ -8,9 +8,9 @@ import { Readable } from "node:stream";
 const standalone = true;
 const root = new URL("../", import.meta.url);
 const gatewaySource = new URL("src/server.mjs", root);
-const clientSource = new URL("embedded/proofpass-fetch.mjs", root);
-const { createProofPassHandler } = await import(gatewaySource);
-const { proofPassFetch, encodeBase64Json, selectWorkOffer, solveWorkOffer } = await import(clientSource);
+const clientSource = new URL("embedded/hashgate-fetch.mjs", root);
+const { createHashGateHandler } = await import(gatewaySource);
+const { hashGateFetch, encodeBase64Json, selectWorkOffer, solveWorkOffer } = await import(clientSource);
 
 const site = "http://site.example";
 const headers = { accept: "application/json" };
@@ -18,7 +18,7 @@ const payTo = "0x00112233445566778899aabbccddeeff00112233";
 const price = "1000000000000000";
 
 function makeGateway(options = {}) {
-  return createProofPassHandler({
+  return createHashGateHandler({
     payTo, walletPath: "", originUrl: "", stratumUrl: "", demoTraffic: false,
     trustProxyHeaders: false, wafEnabled: false, mode: "always",
     enforcement: "enforce", baseAmount: 8n, channelBasePrice: BigInt(price),
@@ -83,7 +83,7 @@ async function checkIsolation() {
   assert.equal(amounts[1], 2 * amounts[0]);
 
   let retry;
-  const solved = await proofPassFetch(url, { headers }, {
+  const solved = await hashGateFetch(url, { headers }, {
     fetch(input, init) {
       if (new Headers(init.headers).has("payment-signature")) retry = init;
       return fetchA(input, init);
@@ -92,7 +92,7 @@ async function checkIsolation() {
   assert.equal(solved.status, 200);
   assert.ok(retry);
   const [sameEdge, otherEdge] = await Promise.all([fetchA(url, retry), fetchB(url, retry)]);
-  const ownProof = await proofPassFetch(url, { headers }, { fetch: fetchB });
+  const ownProof = await hashGateFetch(url, { headers }, { fetch: fetchB });
   assert.equal(sameEdge.status, 402);
   assert.equal(otherEdge.status, 402);
   assert.equal(ownProof.status, 200);
@@ -201,7 +201,7 @@ async function checkWorkCapacity(interactive, polls = 0) {
   const fetch = transport(gateway);
   const url = site + (interactive ? "/docs" : "/api/limited");
   async function queueDepth() {
-    const result = await fetch(site + "/__proofpass/stats?view=console", {
+    const result = await fetch(site + "/__hashgate/stats?view=console", {
       headers: { ...headers, authorization: "Bearer " + gateway.adminToken },
     });
     assert.equal(result.status, 200);
@@ -213,7 +213,7 @@ async function checkWorkCapacity(interactive, polls = 0) {
   let hold;
   try {
     await Promise.race([entered.promise, busy.then(() => assert.fail("expected held origin lease"))]);
-    hold = await proofPassFetch(url, { headers }, {
+    hold = await hashGateFetch(url, { headers }, {
       fetch(input, init) {
         const sent = new Headers(init.headers);
         if (sent.has("payment-signature")) paid = Object.fromEntries(sent);
@@ -255,7 +255,7 @@ async function checkWorkCapacity(interactive, polls = 0) {
   assert.equal(depthAfter, Number(expired));
   let recovery = null;
   if (expired) {
-    const refreshed = await proofPassFetch(url, { headers: { ...headers, cookie: cookies(hold) } }, { fetch });
+    const refreshed = await hashGateFetch(url, { headers: { ...headers, cookie: cookies(hold) } }, { fetch });
     assert.equal(refreshed.status, 200);
     assert.equal(gateway.stats.proofsSettled, 1);
     assert.equal(await queueDepth(), 0);
@@ -302,11 +302,11 @@ async function measureWire() {
   });
   const url = "https://site.example/docs";
   const fetch = transport(gateway);
-  const nav = { accept: "text/html", "user-agent": "ProofPassFixture/1" };
+  const nav = { accept: "text/html", "user-agent": "HashGateFixture/1" };
   const bytes = (text) => Buffer.byteLength(text);
   const lines = (fields) => [...new Headers(fields)].map(([k, v]) => k + ": " + v + "\r\n").join("");
   let challengeBytes, retryBytes, bodyBytes, offerBytes;
-  const paid = await proofPassFetch(url, { headers: nav }, {
+  const paid = await hashGateFetch(url, { headers: nav }, {
     fetch: async (input, init) => {
       const res = await fetch(input, init);
       if (res.status === 402) {
@@ -351,7 +351,7 @@ console.log(JSON.stringify({
   voucherSettlement: "local-hmac simulation",
   node: process.version,
   cpu: cpus()[0]?.model,
-  source: standalone ? "proofpass" : "antiflare/proofpass",
+  source: standalone ? "hashgate" : "antiflare/hashgate",
   gatewaySourceSha256: createHash("sha256").update(readFileSync(gatewaySource)).digest("hex"),
   clientSourceSha256: createHash("sha256").update(readFileSync(clientSource)).digest("hex"),
   independentGateways,

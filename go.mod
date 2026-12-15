@@ -1,3 +1,3 @@
-module github.com/dominant-strategies/proofpass
+module github.com/dominant-strategies/hashgate
 
 go 1.23

@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { startDemoTraffic } from "../src/demo-traffic.mjs";
 import { signFleetPolicy } from "../src/fleet-policy.mjs";
 import { originSshArgs, requestPrivateOrigin, validateOriginSocket } from "../src/private-origin.mjs";
-import { parseLocationString, startProofPassServer } from "../src/server.mjs";
+import { parseLocationString, startHashGateServer } from "../src/server.mjs";
 import { startLocalMinerBridge } from "../src/miner-bridge.mjs";
 
 const rawArgs = process.argv.slice(2).map((a) => (a === "--p" ? "-p" : a.startsWith("--p=") ? `--port=${a.slice(4)}` : a));
@@ -34,8 +34,8 @@ const { values, positionals } = parseArgs({
     "policy-source": { type: "string" },
     "policy-private-key": { type: "string" },
     "pay-to": { type: "string", default: "" },
-    "wallet-file": { type: "string", default: process.env.PROOFPASS_WALLET_PATH ?? ".proofpass-wallet.json" },
-    "admin-token": { type: "string", default: process.env.PROOFPASS_ADMIN_TOKEN ?? "" },
+    "wallet-file": { type: "string", default: process.env.HASHGATE_WALLET_PATH ?? ".hashgate-wallet.json" },
+    "admin-token": { type: "string", default: process.env.HASHGATE_ADMIN_TOKEN ?? "" },
     stratum: { type: "string", default: "" },
     mode: { type: "string", default: "always" },
     enforcement: { type: "string", default: "enforce" },
@@ -43,8 +43,8 @@ const { values, positionals } = parseArgs({
     "max-concurrent": { type: "string", default: "256" },
     "trust-proxy-headers": { type: "boolean", default: false },
     "allow-origin": { type: "string", default: "" },
-    "miner-token": { type: "string", default: process.env.PROOFPASS_MINER_TOKEN ?? "" },
-    location: { type: "string", default: process.env.PROOFPASS_LOCATION ?? "" },
+    "miner-token": { type: "string", default: process.env.HASHGATE_MINER_TOKEN ?? "" },
+    location: { type: "string", default: process.env.HASHGATE_LOCATION ?? "" },
     traffic: { type: "boolean", default: true },
     "no-traffic": { type: "boolean", default: false },
     "traffic-rate": { type: "string", default: "3" },
@@ -55,7 +55,7 @@ const positionalPort = positionals.find((p) => /^\d+$/.test(p));
 const resolvedPort = Number(values.port || positionalPort || process.env.PORT || process.env.npm_config_port || "8788");
 
 if (sub === "help" || values.help) {
-  console.log(`Usage: proofpass [demo|run|check|miner|sign-policy|connect-origin] [options]
+  console.log(`Usage: hashgate [demo|run|check|miner|sign-policy|connect-origin] [options]
 
 Commands:
   demo                  Start the gate with the built-in demo origin and synthetic console traffic
@@ -77,8 +77,8 @@ Options:
   --policy-fleet <name> Expected fleet ID in the signed policy
   --policy-public-key <file> Pinned Ed25519 public key in PEM format
   --policy-state-file <path> Local cache of the last accepted signed policy
-  --pay-to <0x00...>    Quai Cyprus-1 payout address (auto-generates .proofpass-wallet.json if omitted)
-  --admin-token <tok>   Bearer token for /__proofpass/admin and /__proofpass/stats
+  --pay-to <0x00...>    Quai Cyprus-1 payout address (auto-generates .hashgate-wallet.json if omitted)
+  --admin-token <tok>   Bearer token for /__hashgate/admin and /__hashgate/stats
   --mode <mode>         Gate policy: always | adaptive (default: always)
   --enforcement <mode>  enforce | observe (default: enforce)
   --base-amount <n>     Standard browser work amount in hashes (default: 1024)
@@ -131,7 +131,7 @@ if (sub === "miner") {
     pairingToken: values["miner-token"],
     allowedOrigins,
   });
-  console.log(`ProofPass Local Hardware Pass listening on ${bridge.url} (loopback only, opt-in pairing)`);
+  console.log(`HashGate Local Hardware Pass listening on ${bridge.url} (loopback only, opt-in pairing)`);
   console.log(`  • Pairing token:    ${bridge.pairingToken} (enter once on trusted HTTPS sites)`);
   console.log(`  • Approved origins: ${allowedOrigins.length ? allowedOrigins.join(", ") : "(none yet — pair interactively via /pair)"}`);
   await new Promise(() => {});
@@ -183,7 +183,7 @@ let running = null;
 let tryPort = resolvedPort;
 for (let attempt = 0; attempt < (hasExplicitPort ? 1 : 10); attempt++) {
   try {
-    running = await startProofPassServer({
+    running = await startHashGateServer({
       host: values.host,
       port: tryPort,
       originUrl: sub === "demo" ? "" : values.origin,
@@ -218,10 +218,10 @@ for (let attempt = 0; attempt < (hasExplicitPort ? 1 : 10); attempt++) {
   }
 }
 
-console.log(`ProofPass (${fleetPolicy ? "fleet " + fleetPolicy.fleet : values.enforcement + " / policy:" + values.mode}) listening on ${running.url}`);
+console.log(`HashGate (${fleetPolicy ? "fleet " + fleetPolicy.fleet : values.enforcement + " / policy:" + values.mode}) listening on ${running.url}`);
 console.log(`  • Protected site:         ${running.url}/`);
-console.log(`  • Admin console:          ${running.url}/__proofpass/dashboard (loopback only)`);
-console.log(`  • Signed-in console link: ${running.url}/__proofpass/dashboard#token=${running.adminToken}`);
+console.log(`  • Admin console:          ${running.url}/__hashgate/dashboard (loopback only)`);
+console.log(`  • Signed-in console link: ${running.url}/__hashgate/dashboard#token=${running.adminToken}`);
 console.log(`  • Admin bearer token:     ${running.adminToken}`);
 console.log(`  • Payout wallet:          ${running.payTo}${running.autoGeneratedWallet ? " (auto-generated Cyprus-1 keypair)" : ""}`);
 if (running.walletPath) {

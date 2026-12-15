@@ -20,18 +20,18 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dominant-strategies/proofpass/embedded"
-	"github.com/dominant-strategies/proofpass/internal/adaptive"
-	"github.com/dominant-strategies/proofpass/internal/apishield"
-	"github.com/dominant-strategies/proofpass/internal/bot"
-	"github.com/dominant-strategies/proofpass/internal/cookie"
-	"github.com/dominant-strategies/proofpass/internal/dashboard"
-	"github.com/dominant-strategies/proofpass/internal/replay"
-	"github.com/dominant-strategies/proofpass/internal/turnstile"
-	"github.com/dominant-strategies/proofpass/internal/verifier"
-	"github.com/dominant-strategies/proofpass/internal/waf"
-	"github.com/dominant-strategies/proofpass/internal/waitingroom"
-	"github.com/dominant-strategies/proofpass/issuer"
+	"github.com/dominant-strategies/hashgate/embedded"
+	"github.com/dominant-strategies/hashgate/internal/adaptive"
+	"github.com/dominant-strategies/hashgate/internal/apishield"
+	"github.com/dominant-strategies/hashgate/internal/bot"
+	"github.com/dominant-strategies/hashgate/internal/cookie"
+	"github.com/dominant-strategies/hashgate/internal/dashboard"
+	"github.com/dominant-strategies/hashgate/internal/replay"
+	"github.com/dominant-strategies/hashgate/internal/turnstile"
+	"github.com/dominant-strategies/hashgate/internal/verifier"
+	"github.com/dominant-strategies/hashgate/internal/waf"
+	"github.com/dominant-strategies/hashgate/internal/waitingroom"
+	"github.com/dominant-strategies/hashgate/issuer"
 )
 
 type Config struct {
@@ -113,12 +113,12 @@ type ShieldHandler struct {
 func NewShieldHandler(cfg Config, upstream http.Handler) *ShieldHandler {
 	appSec := cfg.AppSessionSecret
 	if len(appSec) == 0 {
-		if envSec := os.Getenv("PROOFPASS_APP_SESSION_SECRET"); envSec != "" {
+		if envSec := os.Getenv("HASHGATE_APP_SESSION_SECRET"); envSec != "" {
 			appSec = []byte(envSec)
 		}
 	}
 	if cfg.AppSessionCookie != "" && len(appSec) < 32 {
-		panic("proofpass: AppSessionSecret (>= 32 bytes) is required when AppSessionCookie is configured")
+		panic("hashgate: AppSessionSecret (>= 32 bytes) is required when AppSessionCookie is configured")
 	}
 
 	if cfg.OwnerID == "" {
@@ -162,7 +162,7 @@ func NewShieldHandler(cfg Config, upstream http.Handler) *ShieldHandler {
 	}
 	adminTok := strings.TrimSpace(cfg.AdminToken)
 	if adminTok == "" {
-		adminTok = strings.TrimSpace(os.Getenv("PROOFPASS_ADMIN_TOKEN"))
+		adminTok = strings.TrimSpace(os.Getenv("HASHGATE_ADMIN_TOKEN"))
 	}
 	if adminTok == "" {
 		var rnd [24]byte
@@ -182,7 +182,7 @@ func NewShieldHandler(cfg Config, upstream http.Handler) *ShieldHandler {
 			if !cfg.TrustProxyHeaders {
 				req.Header.Del("X-JA4-Fingerprint")
 				req.Header.Del("X-ASN-Type")
-				req.Header.Del("X-ProofPass-Verified-Session")
+				req.Header.Del("X-HashGate-Verified-Session")
 			}
 		}
 		rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
@@ -384,7 +384,7 @@ func (s *ShieldHandler) verifyAdminAuth(r *http.Request) (ok bool, status int, e
 	if len(authHdr) >= 7 && strings.EqualFold(authHdr[:7], "Bearer ") {
 		tok = strings.TrimSpace(authHdr[7:])
 	} else {
-		tok = strings.TrimSpace(r.Header.Get("X-ProofPass-Admin-Token"))
+		tok = strings.TrimSpace(r.Header.Get("X-HashGate-Admin-Token"))
 	}
 	if len(tok) != len(s.adminToken) || subtle.ConstantTimeCompare([]byte(tok), []byte(s.adminToken)) != 1 {
 		return false, http.StatusUnauthorized, "admin_unauthorized"
@@ -403,7 +403,7 @@ func (s *ShieldHandler) verifyAppSession(r *http.Request, nowUnix int64) bool {
 		}
 	}
 	if tok == "" && s.cfg.TrustProxyHeaders {
-		tok = strings.TrimSpace(r.Header.Get("X-ProofPass-Verified-Session"))
+		tok = strings.TrimSpace(r.Header.Get("X-HashGate-Verified-Session"))
 	}
 	_, ok := cookie.VerifyAppSessionAssertion(s.appSessionSecret, tok, r.Host, nowUnix)
 	return ok
@@ -503,7 +503,7 @@ func (s *ShieldHandler) buildChallenge(r *http.Request, now time.Time, routeKey,
 		Scheme: "channel", Network: "local-hmac", Asset: "QUAI-LOCAL-VOUCHER", Amount: chanAmt,
 		PayTo: s.cfg.PayTo, MaxTimeoutSeconds: 60,
 		Extra: offerExtra{
-			Name: "proofpass-local-hmac-voucher", Version: "1", Lane: "express",
+			Name: "hashgate-local-hmac-voucher", Version: "1", Lane: "express",
 			SettlementMode: "local-hmac-simulation", OnChainFunded: &notOnChain,
 			AuthorizedPopID: s.cfg.OwnerID, Epoch: epoch, ExpiresAt: chanExp, OfferToken: chanTok,
 		},
@@ -549,7 +549,7 @@ func (s *ShieldHandler) proxyWithLease(w http.ResponseWriter, r *http.Request, r
 		http.SetCookie(w, &http.Cookie{Name: "x402_queue", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	if lease.BypassedQueue {
-		w.Header().Set("X-ProofPass-Lane", "express-priority")
+		w.Header().Set("X-HashGate-Lane", "express-priority")
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes)
@@ -634,7 +634,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"x402Version":           2,
-			"product":               "proofpass",
+			"product":               "hashgate",
 			"version":               "1.0.0",
 			"lanes":                 []string{"standard", "express"},
 			"schemes":               []string{"work", "channel"},
@@ -645,17 +645,17 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"payTo":                 s.cfg.PayTo,
 		})
 		return
-	case "/__proofpass/fetch.mjs", "/__x402/x402-fetch.mjs":
+	case "/__hashgate/fetch.mjs", "/__x402/x402-fetch.mjs":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=300")
 		_, _ = w.Write(embedded.FetchHelperJS)
 		return
-	case "/__proofpass/widget.js":
+	case "/__hashgate/widget.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=300")
 		_, _ = w.Write(embedded.WidgetJS)
 		return
-	case "/__proofpass/dashboard":
+	case "/__hashgate/dashboard":
 		if !s.cfg.AllowRemoteAdmin && !isLoopbackRemote(r.RemoteAddr) {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
@@ -668,11 +668,11 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'")
 		_, _ = w.Write([]byte(dashboard.DashboardHTML))
 		return
-	case "/__proofpass/bot-inspect":
+	case "/__hashgate/bot-inspect":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(s.bots.Assess(r))
 		return
-	case "/__proofpass/challenge":
+	case "/__hashgate/challenge":
 		now := time.Now()
 		over, _, _ := s.cookies.CheckPrefixRate(r, s.cfg.TrustProxyHeaders, now.Unix())
 		if over {
@@ -683,7 +683,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": "rate_limit_exceeded", "retryAfterSeconds": 60})
 			return
 		}
-		routeKey := strings.ToLower(r.Host) + ":/__proofpass/challenge"
+		routeKey := strings.ToLower(r.Host) + ":/__hashgate/challenge"
 		sig := r.Header.Get("Payment-Signature")
 		if sig == "" {
 			s.issue402(w, r, now, routeKey, "interactive_app", 0, "")
@@ -702,7 +702,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "token": tok})
 		return
-	case "/__proofpass/verify":
+	case "/__hashgate/verify":
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
@@ -719,10 +719,10 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.formsVerified.Add(1)
-		s.logEvent("POST", "/__proofpass/verify", "form_verified", claims.GrantID)
+		s.logEvent("POST", "/__hashgate/verify", "form_verified", claims.GrantID)
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "grantId": claims.GrantID, "proof": claims.ProofFP})
 		return
-	case "/__proofpass/admin":
+	case "/__hashgate/admin":
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
@@ -781,7 +781,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "enforcement": enf, "bypassPrefixes": byp})
 		return
-	case "/__proofpass/stats", "/__x402/stats":
+	case "/__hashgate/stats", "/__x402/stats":
 		authOK, status, errCode := s.verifyAdminAuth(r)
 		if !s.cfg.PublicStats && !authOK {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -831,7 +831,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(resp)
 		return
-	case "/__proofpass/logout", "/__x402/logout":
+	case "/__hashgate/logout", "/__x402/logout":
 		http.SetCookie(w, &http.Cookie{Name: s.cookies.Name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.SetCookie(w, &http.Cookie{Name: "x402_queue", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -846,7 +846,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	botRisk := s.bots.Assess(r)
 	if botRisk.VerifiedBot != "" {
-		w.Header().Set("X-ProofPass-Crawler", botRisk.VerifiedBot)
+		w.Header().Set("X-HashGate-Crawler", botRisk.VerifiedBot)
 		s.proxyWithLease(w, r, routeClass, "standard", nil)
 		return
 	}
@@ -962,7 +962,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if enf == "observe" {
 		s.observeWouldChallenge.Add(1)
 		s.logEvent(r.Method, cleanPath, "observe_pass", "would_challenge_402")
-		w.Header().Set("X-ProofPass-Observe", "would-challenge")
+		w.Header().Set("X-HashGate-Observe", "would-challenge")
 		s.proxyWithLease(w, r, routeClass, "standard", nil)
 		return
 	}

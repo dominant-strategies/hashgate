@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <meta name="referrer" content="no-referrer" />
-  <title>ProofPass Console</title>
+  <title>HashGate Console</title>
   <style>
-/* ProofPass console: light-first, warm-neutral admin UI. Tokens first, then layout, then components. */
+/* HashGate console: light-first, warm-neutral admin UI. Tokens first, then layout, then components. */
 :root {
   color-scheme: light;
   --font: "Inter", "Inter var", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -608,8 +608,8 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   <div class="app" id="app">
     <aside class="sidebar" id="sidebar" aria-label="Console navigation">
       <button class="acct" id="acct-btn" type="button" aria-label="Node switcher">
-        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M14 11H36Q42 11 46 14L31 29L24 22L19 27L31 39L51 19C59 31 50 45 36 45H26L14 57Z"/></svg>
-        <span class="acct-text"><span class="acct-name">ProofPass</span><span class="acct-sub" id="acct-sub">Connecting…</span></span>
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" fill-rule="evenodd" d="M17 52V30H11V24H17.13A15 15 0 0 1 46.87 24H53V30H47V37H53V43H47V52H40V43H36V37H40V30H24V37H28V43H24V52H17ZM24.25 24H39.75A8 8 0 0 0 24.25 24Z"/></svg>
+        <span class="acct-text"><span class="acct-name">HashGate</span><span class="acct-sub" id="acct-sub">Connecting…</span></span>
         <svg class="i chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
       </button>
       <button class="qsearch" id="qsearch" type="button">
@@ -634,7 +634,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
         <a class="tb-btn hide-sm" href="/" target="_blank" rel="noopener" title="Open protected site">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Site
         </a>
-        <a class="tb-btn hide-sm" href="https://proofpass.org/docs" target="_blank" rel="noopener noreferrer">
+        <a class="tb-btn hide-sm" href="https://hashgate.org/docs" target="_blank" rel="noopener noreferrer">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H19"/></svg>Docs
         </a>
         <button class="tb-btn icon" id="bell" type="button" aria-label="Security alerts">
@@ -951,7 +951,7 @@ const authed = () => Boolean(S.data?.console?.auth?.authenticated || (S.data && 
 
 async function refresh() {
   clearTimeout(S.pollTimer);
-  const r = await api(`/__proofpass/stats?view=console&range=${encodeURIComponent(S.range)}`);
+  const r = await api(`/__hashgate/stats?view=console&range=${encodeURIComponent(S.range)}`);
   if (r.ok) {
     S.data = r.json;
     S.status = "live";
@@ -1011,7 +1011,7 @@ const ERROR_TEXT = {
 };
 async function admin(cmd, okText) {
   if (!requireAdmin()) return null;
-  const r = await api("/__proofpass/admin", { method: "POST", body: cmd });
+  const r = await api("/__hashgate/admin", { method: "POST", body: cmd });
   if (!r.ok) {
     toast(ERROR_TEXT[r.json.error] ?? `Request failed (${r.json.error || r.status})`, true);
     return null;
@@ -1175,7 +1175,7 @@ function renderNav() {
 }
 function renderCrumbs() {
   const e = navEntry(S.route.id);
-  const parts = ["ProofPass"];
+  const parts = ["HashGate"];
   if (e?.parent) parts.push(e.parent.label);
   else {
     const idx = NAV.indexOf(NAV.find((n) => n.id === S.route.id));
@@ -1192,7 +1192,7 @@ function renderCrumbs() {
     parts.map((p) => [h("span", { text: p }), h("span", { class: "sep", text: "/" })]),
     h("b", { text: e?.label ?? "Home" }),
   );
-  document.title = `${e?.label ?? "Home"} · ProofPass Console`;
+  document.title = `${e?.label ?? "Home"} · HashGate Console`;
 }
 function renderChrome() {
   const c = C();
@@ -1381,7 +1381,7 @@ function openSignIn(reason) {
   const remember = h("input", { type: "checkbox" });
   openModal({
     title: "Sign in to this node",
-    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / PROOFPASS_ADMIN_TOKEN).",
+    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / HASHGATE_ADMIN_TOKEN).",
     body: [
       h("label", { class: "field" }, h("span", { text: "Admin token" }), input),
       h("label", { class: "row small muted" }, remember, "Remember on this device (stored in localStorage)"),
@@ -1391,7 +1391,7 @@ function openSignIn(reason) {
       const tok = input.value.trim();
       if (!tok) return false;
       saveToken(tok, remember.checked);
-      const r = await api("/__proofpass/stats?view=console&range=30m");
+      const r = await api("/__hashgate/stats?view=console&range=30m");
       // Public-stats nodes answer 200 to anyone, so check that the token actually authenticated.
       const accepted = r.ok && (r.json.console ? r.json.console.auth?.authenticated : Boolean(r.json.recentEvents));
       if (!accepted) {
@@ -2183,7 +2183,7 @@ function statusGate(slot) {
         "div",
         { class: "banner warn" },
         icon("info"),
-        h("div", { class: "b-body" }, h("div", { class: "b-title", text: "This runtime doesn't report console telemetry" }), h("div", { class: "b-text", text: "Charts, logs and geography come from the Node.js runtime (proofpass demo / run). Basic counters are shown on Overview." })),
+        h("div", { class: "b-body" }, h("div", { class: "b-title", text: "This runtime doesn't report console telemetry" }), h("div", { class: "b-text", text: "Charts, logs and geography come from the Node.js runtime (hashgate demo / run). Basic counters are shown on Overview." })),
       ),
     );
     return false;
@@ -2342,7 +2342,7 @@ PAGES.home = {
         // Nothing to list until the node reports telemetry (signed out, offline, or a basic runtime).
         columns.hidden = checklistCard.hidden = !t;
         if (S.status === "auth") pillText.textContent = "Sign in to manage this node";
-        else if (c) pillText.textContent = `Protecting ${c.node.listen} · ProofPass ${c.version}`;
+        else if (c) pillText.textContent = `Protecting ${c.node.listen} · HashGate ${c.version}`;
         heroTitle.textContent = greeting();
         heroSub.textContent = homeSummary();
         // banners: show the most relevant one
@@ -2361,7 +2361,7 @@ PAGES.home = {
         } else if (c && !authed() && !dismissed("readonly")) {
           bs.push(banner({ key: "readonly", ic: "lock", title: "You're viewing a public, read-only console", text: "Aggregates are public on this node; IPs in logs are redacted and changes need the admin token.", actions: [["Sign in", () => openSignIn()]] }));
         } else if (c?.payouts.autoGeneratedWallet && !dismissed("wallet")) {
-          bs.push(banner({ key: "wallet", ic: "wallet", title: "Payouts go to an auto-generated wallet", text: "ProofPass minted a local Cyprus-1 keypair for this node. Back up the keyfile or set --pay-to to your own Quai address.", actions: [["Review payouts", () => navTo("earn/payouts")]] }));
+          bs.push(banner({ key: "wallet", ic: "wallet", title: "Payouts go to an auto-generated wallet", text: "HashGate minted a local Cyprus-1 keypair for this node. Back up the keyfile or set --pay-to to your own Quai address.", actions: [["Review payouts", () => navTo("earn/payouts")]] }));
         }
         fill(bannerSlot, bs);
         if (!statusGate(gate)) {
@@ -2407,12 +2407,12 @@ PAGES.home = {
         );
         paintRecents();
         const steps = [
-          [c.routes.origin.kind !== "demo", "Point the gate at your origin", ["Run ", h("code", { text: "proofpass run --origin https://app.internal" }), " (the demo serves a built-in page)."], "traffic/routes"],
+          [c.routes.origin.kind !== "demo", "Point the gate at your origin", ["Run ", h("code", { text: "hashgate run --origin https://app.internal" }), " (the demo serves a built-in page)."], "traffic/routes"],
           [!c.payouts.autoGeneratedWallet, "Use your own payout wallet", ["Pass ", h("code", { text: "--pay-to 0x00…" }), " so settled work and shares credit your Quai address."], "earn/payouts"],
           [c.routes.bypassCount > 0, "Bypass webhooks and health checks", "Add paths like /webhooks/stripe that must never see a 402.", "traffic/routes"],
           [Boolean(c.node.location), "Pin this node on the map", "Show where this point of presence runs on the Overview globe.", "network/nodes"],
           [c.stratum.connected, "Connect to Quai StratumX", ["Start with ", h("code", { text: "--stratum tcp://host:3334" }), " to submit qualifying shares live."], "earn/payouts"],
-          [(S.data.formsVerified ?? 0) > 0, "Protect a form with the widget", ["Drop ", h("code", { text: "<proofpass-verify>" }), " into a form and verify the token server-side."], "manage/integrations"],
+          [(S.data.formsVerified ?? 0) > 0, "Protect a form with the widget", ["Drop ", h("code", { text: "<hashgate-verify>" }), " into a form and verify the token server-side."], "manage/integrations"],
         ];
         fill(
           checklist,
@@ -3013,7 +3013,7 @@ function logsPage(type) {
         const q = new URLSearchParams({ type, limit: "100" });
         for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
         for (const [k, v] of Object.entries(extra ?? {})) q.set(k, String(v));
-        return `/__proofpass/logs?${q}`;
+        return `/__hashgate/logs?${q}`;
       }
       async function load(mode) {
         if (st.loading) return;
@@ -3103,7 +3103,7 @@ function logsPage(type) {
       function exportRows(fmt) {
         if (!st.rows.length) return toast("Nothing to export", true);
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        if (fmt === "json") return download(`proofpass-${type}-${stamp}.json`, JSON.stringify(st.rows, null, 2));
+        if (fmt === "json") return download(`hashgate-${type}-${stamp}.json`, JSON.stringify(st.rows, null, 2));
         const cols = isAudit ? ["id", "ts", "action", "detail", "actor"] : ["id", "ts", "ip", "country", "method", "host", "path", "query", "status", "outcome", "action", "detail", "lane", "route", "ms", "bot", "ua", "synthetic", ...(isSec ? ["category", "severity", "rule"] : [])];
         const cell = (v) => {
           let x = Array.isArray(v) ? v.join(" ") : String(v ?? "");
@@ -3111,7 +3111,7 @@ function logsPage(type) {
           return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
         };
         const lines = [cols.join(","), ...st.rows.map((r) => cols.map((c) => cell(c === "ts" ? new Date(r.ts).toISOString() : r[c])).join(","))];
-        download(`proofpass-${type}-${stamp}.csv`, lines.join("\n"), "text/csv");
+        download(`hashgate-${type}-${stamp}.csv`, lines.join("\n"), "text/csv");
       }
       reload();
       return {
@@ -3311,12 +3311,12 @@ PAGES["security/gate"] = simplePage({
         }),
       ),
     );
-    fill(testOut, h("div", { class: "muted small", text: "Sends GET /__proofpass/challenge with Accept: application/json (it shows up in your access logs)." }));
+    fill(testOut, h("div", { class: "muted small", text: "Sends GET /__hashgate/challenge with Accept: application/json (it shows up in your access logs)." }));
     async function runTest() {
       fill(testOut, h("div", { class: "muted", text: "Requesting…" }));
       let res;
       try {
-        res = await fetch("/__proofpass/challenge", { headers: { accept: "application/json" }, cache: "no-store" });
+        res = await fetch("/__hashgate/challenge", { headers: { accept: "application/json" }, cache: "no-store" });
       } catch {
         fill(testOut, h("div", { class: "bad-t", text: "Request failed" }));
         return;
@@ -3494,7 +3494,7 @@ PAGES["security/waf"] = simplePage({
     );
     async function test() {
       if (!requireAdmin()) return;
-      const r = await api("/__proofpass/admin", { method: "POST", body: { wafTest: { url: url.value, ua: ua.value, body: bodyIn.value } } });
+      const r = await api("/__hashgate/admin", { method: "POST", body: { wafTest: { url: url.value, ua: ua.value, body: bodyIn.value } } });
       if (!r.ok) return toast(ERROR_TEXT[r.json.error] ?? "Test failed", true);
       const w = r.json.wafTest;
       fill(
@@ -3508,7 +3508,7 @@ PAGES["security/waf"] = simplePage({
     async function loadRecent() {
       if (Date.now() - lastFetch < 5000) return;
       lastFetch = Date.now();
-      const r = await api("/__proofpass/logs?type=security&q=waf_block&limit=8");
+      const r = await api("/__hashgate/logs?type=security&q=waf_block&limit=8");
       if (r.status === 401 || r.status === 403) return fill(recent, h("div", { style: { padding: "12px 16px" } }, lockedNote()));
       const es = r.json.entries ?? [];
       fill(
@@ -3680,14 +3680,14 @@ PAGES["security/bots"] = simplePage({
     );
     async function runInspect() {
       try {
-        const r = await fetch("/__proofpass/bot-inspect", { cache: "no-store" });
+        const r = await fetch("/__hashgate/bot-inspect", { cache: "no-store" });
         const j = await r.json();
         fill(inspect, kvGrid([["JA4", h("code", { text: j.ja4 })], ["ASN class", j.asnClass], ["Signals", j.signals.length ? j.signals.join(", ") : "none"], ["Difficulty offset", `+${j.tierOffset} tier${j.tierOffset === 1 ? "" : "s"}`]]));
       } catch {
         fill(inspect, h("span", { class: "bad-t", text: "Inspect failed" }));
       }
     }
-    fill(inspect, h("span", { class: "muted small", text: "Calls GET /__proofpass/bot-inspect." }));
+    fill(inspect, h("span", { class: "muted small", text: "Calls GET /__hashgate/bot-inspect." }));
     return {
       update() {
         const t = T();
@@ -3829,7 +3829,7 @@ function setLocationModal() {
   }, icon("pin"), "Use this browser's location");
   openModal({
     title: "Pin this node on the map",
-    desc: "Where this point of presence runs. It's only used to draw the node on the globe and it isn't persisted across restarts. Use --location or PROOFPASS_LOCATION for that.",
+    desc: "Where this point of presence runs. It's only used to draw the node on the globe and it isn't persisted across restarts. Use --location or HASHGATE_LOCATION for that.",
     body: [h("div", { class: "grid g2" }, h("label", { class: "field" }, h("span", { text: "Latitude" }), lat), h("label", { class: "field" }, h("span", { text: "Longitude" }), lon)), h("label", { class: "field" }, h("span", { text: "Label" }), label), h("div", {}, geoBtn)],
     actions: cur ? [h("button", { class: "btn danger", type: "button", text: "Clear", onclick: async () => (await admin({ location: null }, "Location cleared")) && closeOverlay() })] : [],
     submitText: "Pin node",
@@ -3916,7 +3916,7 @@ PAGES["traffic/routes"] = simplePage({
               onsubmit: async (e) => {
                 e.preventDefault();
                 if (!requireAdmin()) return;
-                const r = await api("/__proofpass/admin", { method: "POST", body: { classifyPath: testIn.value || "/" } });
+                const r = await api("/__hashgate/admin", { method: "POST", body: { classifyPath: testIn.value || "/" } });
                 if (!r.ok) return toast(ERROR_TEXT[r.json.error] ?? "Couldn't classify", true);
                 const k = r.json.classify;
                 fill(testOut, h("div", { class: "row mt" }, h("code", { text: k.path }), icon("chevR"), h("span", { class: "pill info", text: ROUTE_TEXT[k.routeClass]?.[0] ?? k.routeClass }), k.bypass ? h("span", { class: "small muted" }, "via bypass ", h("code", { text: k.bypass })) : null));
@@ -3951,7 +3951,7 @@ PAGES["traffic/routes"] = simplePage({
               ["Upstream", upstream],
               ["Forwarding", forwarding],
             ]),
-            o.kind === "demo" ? h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Protect your app with ", h("code", { text: "node bin/proofpass.mjs run --origin http://127.0.0.1:3000" }), ".") : null,
+            o.kind === "demo" ? h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Protect your app with ", h("code", { text: "node bin/hashgate.mjs run --origin http://127.0.0.1:3000" }), ".") : null,
           );
         }
         fill(
@@ -4001,10 +4001,10 @@ PAGES["traffic/apis"] = simplePage({
     const ks = [kpiTile("API requests", "plug", { dashed: false }), kpiTile("Rejected by API Shield", "shieldX", { dashed: false }), kpiTile("Proofs settled", "check", { dashed: false }), kpiTile("Vouchers settled", "wallet", { dashed: false })];
     const cfg = h("div");
     const recent = h("div");
-    const snippet = `import { proofPassFetch } from "@proofpass/fetch";
+    const snippet = `import { hashGateFetch } from "@hashgate/fetch";
 
 // Solves the node's 402 proof automatically, then retries with PAYMENT-SIGNATURE.
-const res = await proofPassFetch("${location.origin}/api/pay-per-call", {
+const res = await hashGateFetch("${location.origin}/api/pay-per-call", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ query: "hello" }),
@@ -4025,7 +4025,7 @@ console.log(res.status, await res.json());`;
     async function loadRecent() {
       if (Date.now() - last < 4000) return;
       last = Date.now();
-      const r = await api("/__proofpass/logs?type=access&q=%2Fapi%2F&limit=8");
+      const r = await api("/__hashgate/logs?type=access&q=%2Fapi%2F&limit=8");
       if (!r.ok) return fill(recent, h("div", { style: { padding: "12px 16px" } }, lockedNote()));
       const es = r.json.entries ?? [];
       fill(
@@ -4122,7 +4122,7 @@ PAGES["earn/payouts"] = simplePage({
 PAGES["network/nodes"] = simplePage({
   ic: "server",
   title: "Nodes",
-  desc: "Points of presence running ProofPass. This console manages the node it's served from.",
+  desc: "Points of presence running HashGate. This console manages the node it's served from.",
   build(root) {
     const table = h("div");
     add(
@@ -4162,7 +4162,7 @@ PAGES["network/nodes"] = simplePage({
                   h("td", {}, h("span", { class: "status" }, h("span", { class: `dot ${tone}` }), label)),
                   h("td", {}, n.location ? n.location.label || `${n.location.lat}, ${n.location.lon}` : h("button", { class: "btn sm ghost", type: "button", onclick: setLocationModal }, icon("pin"), "Pin")),
                   h("td", { class: "mono", text: n.listen }),
-                  h("td", {}, h("div", { text: c.runtime }), h("div", { class: "sub", text: n.platform ?? `ProofPass ${c.version}` })),
+                  h("td", {}, h("div", { text: c.runtime }), h("div", { class: "sub", text: n.platform ?? `HashGate ${c.version}` })),
                   h("td", { class: "nowrap", text: fmtDur(n.uptimeSec) }),
                   h("td", { style: { minWidth: "140px" } }, h("div", { class: "small num", text: `${n.activeOriginSlots}/${n.maxOriginConcurrent} slots · ${fmtInt(lastMin)} req/min` }), h("div", { class: "meter", style: { marginTop: "5px" } }, h("i", { style: { width: `${Math.max(1, n.load * 100)}%`, background: `var(--${tone === "ok" ? "ok" : tone === "warn" ? "warn" : "bad"})` } }))),
                   h("td", { class: "nowrap", text: n.memory ? fmtBytes(n.memory.rss) : "—" }),
@@ -4176,14 +4176,14 @@ PAGES["network/nodes"] = simplePage({
   },
 });
 function addNodeModal() {
-  const cmd = `node bin/proofpass.mjs run \\
+  const cmd = `node bin/hashgate.mjs run \\
   --origin http://127.0.0.1:3000 \\
   --pay-to ${C()?.payouts.payTo ?? "0x00…"} \\
   --location "50.11,8.68,Frankfurt"`;
   openModal({
     title: "Add a node",
-    desc: "Run ProofPass in front of any origin. Each node has its own console at /__proofpass/dashboard; pointing several at one wallet pools their payouts.",
-    body: [h("div", { class: "codebox" }, h("pre", { class: "code", text: cmd }), h("button", { class: "btn sm", type: "button", onclick: () => copyText(cmd, "Command copied") }, icon("copy"), "Copy")), h("p", { class: "small muted", style: { margin: 0 } }, "Docker: ", h("code", { text: "docker build -t proofpass ./proofpass" }), " — the Caddy build adds automatic TLS and HTTP/3.")],
+    desc: "Run HashGate in front of any origin. Each node has its own console at /__hashgate/dashboard; pointing several at one wallet pools their payouts.",
+    body: [h("div", { class: "codebox" }, h("pre", { class: "code", text: cmd }), h("button", { class: "btn sm", type: "button", onclick: () => copyText(cmd, "Command copied") }, icon("copy"), "Copy")), h("p", { class: "small muted", style: { margin: 0 } }, "Docker: ", h("code", { text: "docker build -t hashgate ./hashgate" }), " — the Caddy build adds automatic TLS and HTTP/3.")],
   });
 }
 
@@ -4220,7 +4220,7 @@ PAGES["network/tunnels"] = roadmapPage({
   milestone: "Milestone 3",
   lead: "Expose an origin with no open inbound ports. The origin dials out to a rendezvous node and its TLS key never leaves your machine.",
   points: ["2-hop rendezvous: origin → relay → edge, so no single relay knows both ends", "Keyless TLS 1.3: edge nodes ask your origin's signer, never hold the private key", "Per-tunnel health checks feeding the node status on this console", "Scaffolded in x402-tunnel/"],
-  spec: "https://github.com/dominant-strategies/proofpass-spec",
+  spec: "https://github.com/dominant-strategies/hashgate-spec",
   diagram: () =>
     s(
       "svg",
@@ -4242,9 +4242,9 @@ PAGES["network/dns"] = roadmapPage({
   ic: "globe",
   title: "DNS & Anycast",
   milestone: "Milestones 4–5",
-  lead: "Authoritative GeoDNS and a multi-ASN anycast edge, so traffic reaches the nearest healthy ProofPass node.",
+  lead: "Authoritative GeoDNS and a multi-ASN anycast edge, so traffic reaches the nearest healthy HashGate node.",
   points: ["Port-53 authoritative GeoDNS steering by node health", "BIRD + L7 health watchdog withdraws unhealthy routes", "Krill RPKI ROAs across multiple ASNs", "eBPF/XDP L3/L4 scrubbing ahead of the 402 gate", "Scaffolded in x402-edge-net/"],
-  spec: "https://github.com/dominant-strategies/proofpass-spec",
+  spec: "https://github.com/dominant-strategies/hashgate-spec",
   diagram: () =>
     s(
       "svg",
@@ -4266,23 +4266,23 @@ PAGES["manage/integrations"] = {
   mount(root) {
     const tabs = h("div", { class: "tabs", role: "tablist" });
     const body = h("div");
-    add(root, pageHead({ ic: "code", title: "Integrations", desc: "Run ProofPass as a reverse proxy, or drop the gate into the stack you already have." }), tabs, body);
+    add(root, pageHead({ ic: "code", title: "Integrations", desc: "Run HashGate as a reverse proxy, or drop the gate into the stack you already have." }), tabs, body);
     const payTo = () => C()?.payouts.payTo ?? "0x00…";
     const TABS = [
       ["proxy", "Reverse proxy", () => `# In front of any origin (Node 22+)
-node bin/proofpass.mjs run \\
+node bin/hashgate.mjs run \\
   --origin http://127.0.0.1:3000 \\
   --pay-to ${payTo()} \\
-  --admin-token "$PROOFPASS_ADMIN_TOKEN"
+  --admin-token "$HASHGATE_ADMIN_TOKEN"
 
 # Behind a CDN or load balancer that sets X-Forwarded-For / CF-IPCountry
-node bin/proofpass.mjs run --origin http://127.0.0.1:3000 --trust-proxy-headers`, "The full gate: sessions, waiting room, WAF, access rules, telemetry and this console."],
+node bin/hashgate.mjs run --origin http://127.0.0.1:3000 --trust-proxy-headers`, "The full gate: sessions, waiting room, WAF, access rules, telemetry and this console."],
       ["next", "Next.js", () => `// middleware.ts
-import { createProofPassNextMiddleware } from "@proofpass/next";
+import { createHashGateNextMiddleware } from "@hashgate/next";
 
-const gate = createProofPassNextMiddleware({
+const gate = createHashGateNextMiddleware({
   payTo: "${payTo()}",
-  cookieSecret: process.env.PROOFPASS_COOKIE_SECRET, // >= 32 chars
+  cookieSecret: process.env.HASHGATE_COOKIE_SECRET, // >= 32 chars
   bypassPrefixes: ["/_next/", "/favicon.ico", "/robots.txt", "/.well-known/", "/api/webhooks/"],
 });
 
@@ -4291,44 +4291,44 @@ export default async function middleware(request) {
   if (decision instanceof Response) return decision; // 402 / 403
 }`, "Edge middleware: 402 interstitial and session cookies verified with WebCrypto."],
       ["express", "Express", () => `import express from "express";
-import { proofPassExpress } from "@proofpass/express";
+import { hashGateExpress } from "@hashgate/express";
 
 const app = express();
-app.use(proofPassExpress({ payTo: "${payTo()}", waf: true }));
+app.use(hashGateExpress({ payTo: "${payTo()}", waf: true }));
 app.get("/", (req, res) => res.send("protected"));
 app.listen(3000);`, "Middleware for an existing Express app."],
-      ["worker", "Cloudflare Worker", () => `import { createProofPassWorker } from "@proofpass/cloudflare";
+      ["worker", "Cloudflare Worker", () => `import { createHashGateWorker } from "@hashgate/cloudflare";
 
-export default createProofPassWorker({
+export default createHashGateWorker({
   payTo: "${payTo()}",
-  cookieSecret: PROOFPASS_COOKIE_SECRET, // Worker secret, >= 32 chars
+  cookieSecret: HASHGATE_COOKIE_SECRET, // Worker secret, >= 32 chars
 });`, "Run the gate in a Worker in front of your origin."],
       ["widget", "Form widget", () => `<!-- In the form you want to protect -->
 <form method="post" action="/signup">
   <input name="email" type="email" required />
-  <proofpass-verify></proofpass-verify>
+  <hashgate-verify></hashgate-verify>
   <button>Sign up</button>
 </form>
-<script type="module" src="/__proofpass/widget.js"><\/script>
+<script type="module" src="/__hashgate/widget.js"><\/script>
 
 // Server side: redeem the single-use token once
-const r = await fetch("${location.origin}/__proofpass/verify", {
+const r = await fetch("${location.origin}/__hashgate/verify", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ token: form.get("x402_verify") }),
 });
 const { success } = await r.json();`, "A Turnstile-style form check with no CAPTCHA: the browser solves a proof and gets a one-time token."],
-      ["fetch", "Fetch client", () => `import { proofPassFetch } from "@proofpass/fetch";
+      ["fetch", "Fetch client", () => `import { hashGateFetch } from "@hashgate/fetch";
 
 // Works in browsers, Node 22+, Deno and Bun
-const res = await proofPassFetch("${location.origin}/api/pay-per-call", {
+const res = await hashGateFetch("${location.origin}/api/pay-per-call", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ hello: "world" }),
 }, { onSettled: (s) => console.log("paid", s.amount, "hashes in", s.elapsedMs, "ms") });`, "For agents and scripts calling metered APIs."],
-      ["caddy", "Caddy", () => `# Caddyfile (build with xcaddy — see proofpass/caddy/)
+      ["caddy", "Caddy", () => `# Caddyfile (build with xcaddy — see hashgate/caddy/)
 example.com {
-  proofpass {
+  hashgate {
     pay_to ${payTo()}
   }
   reverse_proxy 127.0.0.1:3000
@@ -4448,7 +4448,7 @@ PAGES["manage/settings"] = {
           fill(
             about,
             kvGrid([
-              ["Version", `ProofPass ${c.version}`],
+              ["Version", `HashGate ${c.version}`],
               ["Runtime", c.runtime],
               ["Started", fmtDateTime(c.node.startedAt)],
               ["Public stats", c.flags.publicStats ? "on" : "off"],
@@ -4483,7 +4483,7 @@ function exportConfig() {
     accessRules: c.accessRules ? c.accessRules.map(({ target, action, note }) => ({ target, action, note })) : `(${c.accessRuleCount} hidden — sign in)`,
     payTo: c.payouts.payTo,
   };
-  download(`proofpass-config-${c.node.ownerId}.json`, JSON.stringify(cfg, null, 2));
+  download(`hashgate-config-${c.node.ownerId}.json`, JSON.stringify(cfg, null, 2));
 }
 
 // ---- 40-boot.js ----
@@ -4620,7 +4620,7 @@ async function checkAlerts() {
   try {
     const seen = PREF.get(ALERT_SEEN_KEY, 0);
     if (t.lastSecurityId <= seen && S.alerts.length) return;
-    const r = await api("/__proofpass/logs?type=security&severity=high&limit=20");
+    const r = await api("/__hashgate/logs?type=security&severity=high&limit=20");
     if (!r.ok) return;
     S.alerts = r.json.entries ?? [];
     const unseen = S.alerts.filter((e) => e.id > seen).length;
@@ -4683,7 +4683,7 @@ function openAcct() {
       icon("check"),
     ),
     h("div", { class: "pop-row", onclick: () => (closeOverlay(), window.open("/", "_blank", "noopener")) }, icon("external"), h("div", { class: "m" }, h("div", { text: "Open protected site" }), h("div", { text: "Test the 402 gate in a new tab" }))),
-    h("div", { class: "pop-row", onclick: () => (closeOverlay(), addNodeModal()) }, icon("plus"), h("div", { class: "m" }, h("div", { text: "Add a node" }), h("div", { text: "Run another ProofPass edge" }))),
+    h("div", { class: "pop-row", onclick: () => (closeOverlay(), addNodeModal()) }, icon("plus"), h("div", { class: "m" }, h("div", { text: "Add a node" }), h("div", { text: "Run another HashGate edge" }))),
   );
   const r = $("#acct-btn").getBoundingClientRect();
   panel.style.top = `${r.bottom + 6}px`;
@@ -4706,7 +4706,7 @@ function openAvatar() {
 
 // ---------- boot ----------
 function takeFragmentToken() {
-  // #token=… (printed by `proofpass demo`) signs this tab in, then is scrubbed from the URL/history.
+  // #token=… (printed by `hashgate demo`) signs this tab in, then is scrubbed from the URL/history.
   const m = location.hash.match(/(?:^#|[&?])token=([^&]+)/);
   if (!m) return;
   let tok = "";

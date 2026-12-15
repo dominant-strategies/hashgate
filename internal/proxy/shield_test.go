@@ -37,8 +37,8 @@ func TestShieldSecurityAndParity(t *testing.T) {
 		t.Fatalf("expected /public/../api/secret to hit 402 after normalization, got %d", recTraversal.Code)
 	}
 
-	// 2. Unauthenticated POST /__proofpass/admin MUST return 401
-	reqAdminUnauth := httptest.NewRequest(http.MethodPost, "/__proofpass/admin", strings.NewReader(`{"enforcement":"observe"}`))
+	// 2. Unauthenticated POST /__hashgate/admin MUST return 401
+	reqAdminUnauth := httptest.NewRequest(http.MethodPost, "/__hashgate/admin", strings.NewReader(`{"enforcement":"observe"}`))
 	reqAdminUnauth.RemoteAddr = "127.0.0.1:54321"
 	reqAdminUnauth.Header.Set("Content-Type", "application/json")
 	recAdminUnauth := httptest.NewRecorder()
@@ -48,7 +48,7 @@ func TestShieldSecurityAndParity(t *testing.T) {
 	}
 
 	// 3. Root bypass "/" MUST be rejected even with valid admin token
-	reqAdminRoot := httptest.NewRequest(http.MethodPost, "/__proofpass/admin", strings.NewReader(`{"addBypass":"/"}`))
+	reqAdminRoot := httptest.NewRequest(http.MethodPost, "/__hashgate/admin", strings.NewReader(`{"addBypass":"/"}`))
 	reqAdminRoot.RemoteAddr = "127.0.0.1:54321"
 	reqAdminRoot.Header.Set("Content-Type", "application/json")
 	reqAdminRoot.Header.Set("Authorization", "Bearer test-secret-admin-token-123456")

@@ -1,19 +1,34 @@
 {
-  "name": "proofpass",
+  "name": "hashgate",
   "version": "0.1.0",
   "description": "Self-hosted HTTP 402 admission gateway, browser proofs, waiting room and operator console.",
+  "homepage": "https://hashgate.org",
   "license": "Apache-2.0",
+  "keywords": [
+    "hashgate",
+    "bot-protection",
+    "captcha-alternative",
+    "turnstile-alternative",
+    "http-402",
+    "x402",
+    "proof-of-work",
+    "waiting-room",
+    "reverse-proxy",
+    "waf",
+    "wordpress",
+    "quai"
+  ],
   "type": "module",
   "bin": {
-    "proofpass": "./bin/proofpass.mjs"
+    "hashgate": "./bin/hashgate.mjs"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "node ./scripts/build.mjs",
-    "demo": "node ./bin/proofpass.mjs demo",
-    "start": "node ./bin/proofpass.mjs run",
+    "demo": "node ./bin/hashgate.mjs demo",
+    "start": "node ./bin/hashgate.mjs run",
     "test": "node --test ./test/*.test.mjs",
     "build:wordpress": "python3 wordpress/package.py"
   },

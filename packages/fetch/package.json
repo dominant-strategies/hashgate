@@ -1,11 +1,23 @@
 {
-  "name": "@proofpass/fetch",
+  "name": "@hashgate/fetch",
   "version": "0.1.0",
-  "description": "Auto-paying HTTP 402 fetch() client for ProofPass (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
+  "description": "Auto-paying HTTP 402 fetch() client for HashGate (browser WASM work, Bitaxe/GPU external solvers, and Qi/QUAI fast-lane vouchers).",
+  "homepage": "https://hashgate.org/guides/http-402-paid-api",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
   "exports": {
     ".": "./index.mjs"
-  }
+  },
+  "keywords": [
+    "hashgate",
+    "http-402",
+    "x402",
+    "proof-of-work",
+    "paid-api",
+    "ai-agents",
+    "scrypt",
+    "webassembly",
+    "quai"
+  ]
 }

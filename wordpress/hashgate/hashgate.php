@@ -1,15 +1,15 @@
 <?php
 /**
- * Plugin Name: ProofPass
- * Plugin URI: https://proofpass.org/wordpress
- * Description: Check browser work on selected WordPress forms. Start in Observe mode and review results in Settings → ProofPass.
+ * Plugin Name: HashGate
+ * Plugin URI: https://hashgate.org/wordpress
+ * Description: Check browser work on selected WordPress forms. Start in Observe mode and review results in Settings → HashGate.
  * Version: 0.1.0
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * License: GPL-3.0-or-later
- * Text Domain: proofpass
+ * Text Domain: hashgate
  */
-namespace ProofPass;
+namespace HashGate;
 
 defined('ABSPATH') || exit;
 
@@ -23,11 +23,14 @@ const FORMS = [
 const TTL = 180;
 
 function settings(): array {
-    return (array) get_option('proofpass_settings', ['forms' => array_keys(FORMS), 'mode' => 'observe']);
+    return array_merge(
+        ['forms' => array_keys(FORMS), 'mode' => 'observe', 'attribution' => false],
+        (array) get_option('hashgate_settings', [])
+    );
 }
 
 function enabled(string $form): bool {
-    return !(defined('PROOFPASS_DISABLE') && PROOFPASS_DISABLE)
+    return !(defined('HASHGATE_DISABLE') && HASHGATE_DISABLE)
         && isset(FORMS[$form]) && in_array($form, settings()['forms'] ?? [], true);
 }
 
@@ -38,7 +41,7 @@ function field(string $key): string {
 
 // Fixed-cost local profile. No wallet, mining job, visitor identifier or HTTP 402 token.
 function sign(string $form, string $payload): string {
-    return hash_hmac('sha256', 'proofpass/wp-v1|' . get_current_blog_id() . '|' . $form . '|' . $payload, wp_salt('auth'));
+    return hash_hmac('sha256', 'hashgate/wp-v1|' . get_current_blog_id() . '|' . $form . '|' . $payload, wp_salt('auth'));
 }
 
 function challenge(): void {
@@ -68,7 +71,7 @@ function consume(string $form, string $ticket, string $answer): bool {
     }
     // The options table has a unique option_name index. Only the first insert wins,
     // even with concurrent submissions, an external object cache, or different PHP workers.
-    $name = 'proofpass_used_' . $p[1] . '_' . $p[3];
+    $name = 'hashgate_used_' . $p[1] . '_' . $p[3];
     return 1 === $wpdb->query($wpdb->prepare(
         "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $name
     ));
@@ -78,7 +81,7 @@ function prune(): void {
     global $wpdb;
     $wpdb->query($wpdb->prepare(
         "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name < %s",
-        $wpdb->esc_like('proofpass_used_') . '%', 'proofpass_used_' . (time() - TTL)
+        $wpdb->esc_like('hashgate_used_') . '%', 'hashgate_used_' . (time() - TTL)
     ));
 }
 
@@ -87,12 +90,18 @@ function render(string $form): void {
         return;
     }
     $base = plugin_dir_url(__FILE__) . 'assets/';
-    wp_enqueue_script('proofpass', $base . 'forms.js', [], VERSION, true);
-    printf('<span data-proofpass="%s" data-endpoint="%s" data-wasm="%s" data-mode="%s" role="status" aria-live="polite"></span>',
+    wp_enqueue_script('hashgate', $base . 'forms.js', [], VERSION, true);
+    $s = settings();
+    printf('<span data-hashgate="%s" data-endpoint="%s" data-wasm="%s" data-mode="%s" role="status" aria-live="polite"></span>',
         esc_attr($form), esc_url(admin_url('admin-ajax.php', 'relative')), esc_url($base . 'solver.wasm?ver=' . VERSION),
-        esc_attr(settings()['mode']));
-    if (settings()['mode'] === 'enforce') {
-        echo '<noscript>' . esc_html__('Enable JavaScript for the ProofPass browser check.', 'proofpass') . '</noscript>';
+        esc_attr($s['mode']));
+    if ($s['mode'] === 'enforce') {
+        echo '<noscript>' . esc_html__('Enable JavaScript for the HashGate browser check.', 'hashgate') . '</noscript>';
+    }
+    if (!empty($s['attribution'])) {
+        echo '<small class="hashgate-credit" style="display:block;margin-top:6px;font-size:12px;">'
+            . esc_html__('Protected by', 'hashgate')
+            . ' <a href="https://hashgate.org/wordpress" rel="noopener">HashGate</a></small>';
     }
 }
 
@@ -100,20 +109,20 @@ function check(string $form): void {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !enabled($form)) {
         return;
     }
-    $valid = consume($form, field('proofpass_ticket'), field('proofpass_answer'));
+    $valid = consume($form, field('hashgate_ticket'), field('hashgate_answer'));
     $result = $valid ? 'passed' : 'missing or invalid';
-    $key = 'proofpass_last_' . $form;
+    $key = 'hashgate_last_' . $form;
     if (get_option($key) !== $result) {
         update_option($key, $result, false);
     }
     if (!$valid && settings()['mode'] === 'enforce') {
-        wp_die(esc_html__('The browser check failed. Enable JavaScript and try again.', 'proofpass'), 'ProofPass',
+        wp_die(esc_html__('The browser check failed. Enable JavaScript and try again.', 'hashgate'), 'HashGate',
             ['response' => 403, 'back_link' => true]);
     }
 }
 
-add_action('wp_ajax_proofpass_challenge', __NAMESPACE__ . '\challenge');
-add_action('wp_ajax_nopriv_proofpass_challenge', __NAMESPACE__ . '\challenge');
+add_action('wp_ajax_hashgate_challenge', __NAMESPACE__ . '\challenge');
+add_action('wp_ajax_nopriv_hashgate_challenge', __NAMESPACE__ . '\challenge');
 foreach (['login', 'register', 'lostpassword'] as $form) {
     add_action($form . '_form', static fn() => render($form));
     add_action('login_form_' . $form, static fn() => check($form));
@@ -130,29 +139,30 @@ add_action('pre_comment_on_post', static function () {
         check('comment');
     }
 });
-add_action('proofpass_cleanup', __NAMESPACE__ . '\prune');
+add_action('hashgate_cleanup', __NAMESPACE__ . '\prune');
 register_activation_hook(__FILE__, static function ($network) {
     if ($network) {
-        wp_die(esc_html__('Activate ProofPass per site.', 'proofpass'));
+        wp_die(esc_html__('Activate HashGate per site.', 'hashgate'));
     }
-    if (!wp_next_scheduled('proofpass_cleanup')) {
-        wp_schedule_event(time() + 3600, 'hourly', 'proofpass_cleanup');
+    if (!wp_next_scheduled('hashgate_cleanup')) {
+        wp_schedule_event(time() + 3600, 'hourly', 'hashgate_cleanup');
     }
 });
 register_deactivation_hook(__FILE__, static function () {
-    wp_clear_scheduled_hook('proofpass_cleanup');
+    wp_clear_scheduled_hook('hashgate_cleanup');
     prune();
 });
 
 add_action('admin_menu', static function () {
-    add_options_page('ProofPass', 'ProofPass', 'manage_options', 'proofpass', __NAMESPACE__ . '\panel');
+    add_options_page('HashGate', 'HashGate', 'manage_options', 'hashgate', __NAMESPACE__ . '\panel');
 });
 add_action('admin_init', static function () {
-    register_setting('proofpass', 'proofpass_settings', ['sanitize_callback' => static function ($input) {
+    register_setting('hashgate', 'hashgate_settings', ['sanitize_callback' => static function ($input) {
         $forms = array_filter((array) ($input['forms'] ?? []), 'is_string');
         return [
             'mode' => ($input['mode'] ?? '') === 'enforce' ? 'enforce' : 'observe',
             'forms' => array_values(array_intersect(array_keys(FORMS), $forms)),
+            'attribution' => !empty($input['attribution']),
         ];
     }]);
 });
@@ -164,26 +174,27 @@ function panel(): void {
     $s = settings();
     ?>
     <div class="wrap">
-      <h1><img src="<?php echo esc_url(plugin_dir_url(__FILE__) . 'assets/proofpass.svg'); ?>" width="30" height="30" alt=""> ProofPass</h1>
-      <?php if (defined('PROOFPASS_DISABLE') && PROOFPASS_DISABLE) : ?>
+      <h1><img src="<?php echo esc_url(plugin_dir_url(__FILE__) . 'assets/hashgate.svg'); ?>" width="30" height="30" alt=""> HashGate</h1>
+      <?php if (defined('HASHGATE_DISABLE') && HASHGATE_DISABLE) : ?>
         <p class="notice notice-warning">Protection is disabled in wp-config.php.</p>
       <?php endif; ?>
       <p>Observe records the last browser check without blocking. Test each form in a private window before enforcing.</p>
       <form action="options.php" method="post">
-        <?php settings_fields('proofpass'); ?>
+        <?php settings_fields('hashgate'); ?>
         <fieldset><legend><strong>Mode</strong></legend>
         <?php foreach (['observe', 'enforce'] as $mode) : ?>
-          <label><input type="radio" name="proofpass_settings[mode]" value="<?php echo esc_attr($mode); ?>" <?php checked($s['mode'], $mode); ?>> <?php echo esc_html(ucfirst($mode)); ?></label>
+          <label><input type="radio" name="hashgate_settings[mode]" value="<?php echo esc_attr($mode); ?>" <?php checked($s['mode'], $mode); ?>> <?php echo esc_html(ucfirst($mode)); ?></label>
         <?php endforeach; ?>
         </fieldset>
         <h2>Core forms</h2>
         <table class="widefat striped"><thead><tr><th>Check on submit</th><th>Last check</th></tr></thead><tbody>
         <?php foreach (FORMS as $id => $label) : ?>
-          <tr><td><label><input type="checkbox" name="proofpass_settings[forms][]" value="<?php echo esc_attr($id); ?>" <?php checked(in_array($id, $s['forms'], true)); ?>> <?php echo esc_html($label); ?></label></td>
-          <td><?php echo esc_html(get_option('proofpass_last_' . $id, 'No check yet')); ?></td></tr>
+          <tr><td><label><input type="checkbox" name="hashgate_settings[forms][]" value="<?php echo esc_attr($id); ?>" <?php checked(in_array($id, $s['forms'], true)); ?>> <?php echo esc_html($label); ?></label></td>
+          <td><?php echo esc_html(get_option('hashgate_last_' . $id, 'No check yet')); ?></td></tr>
         <?php endforeach; ?>
         </tbody></table>
-        <p>Enforce requires JavaScript and WebAssembly. Keep this session open to recover. To disable checks, add <code>define('PROOFPASS_DISABLE', true);</code> to wp-config.php before WordPress loads.</p>
+        <p><label><input type="checkbox" name="hashgate_settings[attribution]" value="1" <?php checked(!empty($s['attribution'])); ?>> Display an optional “Protected by HashGate” link below protected forms (off by default)</label></p>
+        <p>Enforce requires JavaScript and WebAssembly. Keep this session open to recover. To disable checks, add <code>define('HASHGATE_DISABLE', true);</code> to wp-config.php before WordPress loads.</p>
         <?php submit_button(); ?>
       </form>
     </div>

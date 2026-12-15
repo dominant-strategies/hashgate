@@ -1,10 +1,10 @@
-import { createProofPassNextMiddleware } from "../next/index.mjs";
+import { createHashGateNextMiddleware } from "../next/index.mjs";
 
 /**
- * Drop-in Cloudflare Worker fetch handler wrapping an origin behind ProofPass.
+ * Drop-in Cloudflare Worker fetch handler wrapping an origin behind HashGate.
  */
-export function createProofPassWorker(config = {}) {
-  const gate = createProofPassNextMiddleware(config);
+export function createHashGateWorker(config = {}) {
+  const gate = createHashGateNextMiddleware(config);
   const fetchImpl = config.fetchImpl ?? globalThis.fetch;
 
   return {

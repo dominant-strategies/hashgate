@@ -294,7 +294,7 @@ const authed = () => Boolean(S.data?.console?.auth?.authenticated || (S.data && 
 
 async function refresh() {
   clearTimeout(S.pollTimer);
-  const r = await api(`/__proofpass/stats?view=console&range=${encodeURIComponent(S.range)}`);
+  const r = await api(`/__hashgate/stats?view=console&range=${encodeURIComponent(S.range)}`);
   if (r.ok) {
     S.data = r.json;
     S.status = "live";
@@ -354,7 +354,7 @@ const ERROR_TEXT = {
 };
 async function admin(cmd, okText) {
   if (!requireAdmin()) return null;
-  const r = await api("/__proofpass/admin", { method: "POST", body: cmd });
+  const r = await api("/__hashgate/admin", { method: "POST", body: cmd });
   if (!r.ok) {
     toast(ERROR_TEXT[r.json.error] ?? `Request failed (${r.json.error || r.status})`, true);
     return null;
@@ -518,7 +518,7 @@ function renderNav() {
 }
 function renderCrumbs() {
   const e = navEntry(S.route.id);
-  const parts = ["ProofPass"];
+  const parts = ["HashGate"];
   if (e?.parent) parts.push(e.parent.label);
   else {
     const idx = NAV.indexOf(NAV.find((n) => n.id === S.route.id));
@@ -535,7 +535,7 @@ function renderCrumbs() {
     parts.map((p) => [h("span", { text: p }), h("span", { class: "sep", text: "/" })]),
     h("b", { text: e?.label ?? "Home" }),
   );
-  document.title = `${e?.label ?? "Home"} · ProofPass Console`;
+  document.title = `${e?.label ?? "Home"} · HashGate Console`;
 }
 function renderChrome() {
   const c = C();
@@ -724,7 +724,7 @@ function openSignIn(reason) {
   const remember = h("input", { type: "checkbox" });
   openModal({
     title: "Sign in to this node",
-    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / PROOFPASS_ADMIN_TOKEN).",
+    desc: reason || "The admin bearer token is printed in the terminal when the node starts (or set it with --admin-token / HASHGATE_ADMIN_TOKEN).",
     body: [
       h("label", { class: "field" }, h("span", { text: "Admin token" }), input),
       h("label", { class: "row small muted" }, remember, "Remember on this device (stored in localStorage)"),
@@ -734,7 +734,7 @@ function openSignIn(reason) {
       const tok = input.value.trim();
       if (!tok) return false;
       saveToken(tok, remember.checked);
-      const r = await api("/__proofpass/stats?view=console&range=30m");
+      const r = await api("/__hashgate/stats?view=console&range=30m");
       // Public-stats nodes answer 200 to anyone, so check that the token actually authenticated.
       const accepted = r.ok && (r.json.console ? r.json.console.auth?.authenticated : Boolean(r.json.recentEvents));
       if (!accepted) {

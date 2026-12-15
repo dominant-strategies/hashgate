@@ -353,7 +353,7 @@ function clientIpPrefix(req, trustProxyHeaders) {
   return `${v6 || "local"}/64`;
 }
 
-export const PROOFPASS_VERSION = "0.1.0";
+export const HASHGATE_VERSION = "0.1.0";
 
 function ipv4ToInt(ip) {
   const m = String(ip ?? "").match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -544,7 +544,7 @@ function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOf
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="refresh" content="3" />
-  <title>High Traffic Waiting Room · ProofPass</title>
+  <title>High Traffic Waiting Room · HashGate</title>
   <style>
     :root { --bg: #061711; --panel: #0b221a; --line: #173b2e; --ink: #f8fafc; --muted: #94a3b8; --cta: #22d68a; --cta-ink: #04150e; --blue: #3b82f6; }
     * { box-sizing: border-box; }
@@ -567,7 +567,7 @@ function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOf
     <p>Origin capacity is busy (${Number(activeSlots)}/${Number(maxSlots)} slots). Your verified ticket refreshes automatically every 3 seconds—no harder browser puzzle needed.</p>
     <div class="express">
       <strong>⚡ Opt-In Hardware Pass (Express Lane)</strong>
-      <p style="margin:0;font-size:12.5px;">Running <code>node bin/proofpass.mjs miner</code> locally? Enter its pairing token once to authorize this HTTPS origin via Local Network Access and skip the queue.</p>
+      <p style="margin:0;font-size:12.5px;">Running <code>node bin/hashgate.mjs miner</code> locally? Enter its pairing token once to authorize this HTTPS origin via Local Network Access and skip the queue.</p>
       <input id="miner-pair-tok" type="password" placeholder="Miner pairing token (from terminal)" autocomplete="off" />
       <button id="cut-line-btn" type="button">⚡ Pair &amp; Skip Queue (127.0.0.1:8402)</button>
       <div id="cut-status" class="status"></div>
@@ -586,7 +586,7 @@ function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOf
         let grant = sessionStorage.getItem("x402_miner_grant") || "";
         if (!grant) {
           const code = inp.value.trim();
-          if (!code) throw new Error("Enter the pairing token printed by node bin/proofpass.mjs miner");
+          if (!code) throw new Error("Enter the pairing token printed by node bin/hashgate.mjs miner");
           st.textContent = "Requesting Local Network Access & pairing origin…";
           const pairRes = await fetch(minerBase + "/pair", {
             method: "POST",
@@ -635,7 +635,7 @@ function renderWaitingRoomHtml({ queuePosition, activeSlots, maxSlots, expressOf
 
 const DASHBOARD_HTML = readFileSync(path.join(embeddedDir, "dashboard.html"), "utf8");
 
-// Built-in origin served when no --origin / custom handler is configured (`proofpass demo`).
+// Built-in origin served when no --origin / custom handler is configured (`hashgate demo`).
 // Rendered per request so it can show the path, admission lane and proof size the gate just used.
 // The E2E test relies on #unlocked-badge, #submit-form, #form-out, #call-api and #api-out (raw JSON).
 function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmount = "", sessionTtlSec = 600, version = "" } = {}) {
@@ -650,7 +650,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>Demo origin · ProofPass</title>
+  <title>Demo origin · HashGate</title>
   <style>
     :root {
       --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -727,7 +727,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
     .status.bad { color: var(--bad-ink); background: var(--bad-bg); border-color: transparent; }
     pre.out { margin: 0; margin-top: auto; padding: 11px 12px; max-height: 190px; overflow: auto; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font: 11.5px/1.55 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
     /* The widget draws into light DOM with inline light colors; match it to this page's theme. */
-    proofpass-verify > div { background: var(--panel-2) !important; border-color: var(--line-2) !important; color: var(--ink) !important; max-width: none !important; }
+    hashgate-verify > div { background: var(--panel-2) !important; border-color: var(--line-2) !important; color: var(--ink) !important; max-width: none !important; }
     .probes { display: flex; flex-wrap: wrap; gap: 8px; }
     .probes .btn { height: 30px; font-size: 12.5px; padding: 0 10px; }
     .plist { display: flex; flex-direction: column; margin-top: auto; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -759,15 +759,15 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
   <header>
     <div class="wrap">
       <a class="brand" href="/">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M14 11H36Q42 11 46 14L31 29L24 22L19 27L31 39L51 19C59 31 50 45 36 45H26L14 57Z"/></svg>
-        ProofPass
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" fill-rule="evenodd" d="M17 52V30H11V24H17.13A15 15 0 0 1 46.87 24H53V30H47V37H53V43H47V52H40V43H36V37H40V30H24V37H28V43H24V52H17ZM24.25 24H39.75A8 8 0 0 0 24.25 24Z"/></svg>
+        HashGate
       </a>
       <span class="chip hide-sm">Demo origin</span>
       <span class="grow"></span>
-      <a class="btn hide-sm" href="/__proofpass/logout" title="Clear the session cookie and go through the 402 again">
+      <a class="btn hide-sm" href="/__hashgate/logout" title="Clear the session cookie and go through the 402 again">
         <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Reset session
       </a>
-      <a class="btn primary" href="/__proofpass/dashboard" target="_blank" rel="noopener">
+      <a class="btn primary" href="/__hashgate/dashboard" target="_blank" rel="noopener">
         Admin console<svg viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
       </a>
     </div>
@@ -776,12 +776,12 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
   <main class="wrap">
     <section class="hero">
       <div>
-        <span class="pill ok" id="unlocked-badge"><span class="dot"></span>200 OK · Unlocked by ProofPass</span>
+        <span class="pill ok" id="unlocked-badge"><span class="dot"></span>200 OK · Unlocked by HashGate</span>
         <h1>You made it through the gate.</h1>
         <p class="lead">Your request for <code>${e(pathname)}</code> reached this demo origin through ${e(laneText)}. Your browser paid for access with a small proof of work instead of a CAPTCHA, and no third-party scripts were loaded.</p>
         <div class="actions">
           <a class="btn primary" href="#try">Try the features</a>
-          <a class="btn" href="/__proofpass/logout">
+          <a class="btn" href="/__hashgate/logout">
             <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>See the 402 again
           </a>
         </div>
@@ -817,7 +817,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
         <div class="card-body">
           <form id="demo-form" style="display:flex;flex-direction:column;gap:12px;">
             <label class="field">Email<input class="input" name="email" type="email" value="you@example.com" autocomplete="off" /></label>
-            <proofpass-verify id="pp-widget"></proofpass-verify>
+            <hashgate-verify id="pp-widget"></hashgate-verify>
             <div class="actions"><button class="btn primary" type="submit" id="submit-form">Sign up</button><button class="btn" type="button" id="reset-form-token" hidden>Fresh token</button></div>
           </form>
           <div class="result" id="form-result">The server checks the token once and then rejects it.</div>
@@ -825,7 +825,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
         </div>
       </section>
       <section class="card">
-        <div class="card-head"><h3>Pay-per-call API</h3><p><code>POST /api/pay-per-call</code> costs one proof per request. <code>proofPassFetch()</code> reads the 402, solves it and retries.</p></div>
+        <div class="card-head"><h3>Pay-per-call API</h3><p><code>POST /api/pay-per-call</code> costs one proof per request. <code>hashGateFetch()</code> reads the 402, solves it and retries.</p></div>
         <div class="card-body">
           <div><button class="btn primary" type="button" id="call-api">Send a paid request</button></div>
           <div class="result" id="api-result">No API key and no account: the request pays for itself.</div>
@@ -849,15 +849,15 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
 
   <footer>
     <div class="wrap">
-      <span>ProofPass ${e(version)} · built-in demo origin</span>
+      <span>HashGate ${e(version)} · built-in demo origin</span>
       <span class="grow"></span>
-      <span>Protect your own app: <code>node bin/proofpass.mjs run --origin http://127.0.0.1:3000</code></span>
+      <span>Protect your own app: <code>node bin/hashgate.mjs run --origin http://127.0.0.1:3000</code></span>
     </div>
   </footer>
 
-  <script type="module" src="/__proofpass/widget.js"></script>
+  <script type="module" src="/__hashgate/widget.js"></script>
   <script type="module">
-    import { proofPassFetch } from "/__proofpass/fetch.mjs";
+    import { hashGateFetch } from "/__hashgate/fetch.mjs";
     const $ = (id) => document.getElementById(id);
     const el = (tag, cls, text) => {
       const n = document.createElement(tag);
@@ -869,7 +869,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
     const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 
     // What the gate saw (same passive signals the gate scored this request with)
-    fetch("/__proofpass/bot-inspect", { cache: "no-store" })
+    fetch("/__hashgate/bot-inspect", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         $("saw-ja4").replaceChildren(el("code", "", j.ja4 || "not available"));
@@ -904,7 +904,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const token = fd.get("x402_verify") || "";
-      const res = await fetch("/__proofpass/verify", {
+      const res = await fetch("/__hashgate/verify", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token }),
@@ -923,10 +923,10 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
       $("api-out").textContent = "POST /api/pay-per-call";
       try {
         let meta;
-        const res = await proofPassFetch("/api/pay-per-call", {
+        const res = await hashGateFetch("/api/pay-per-call", {
           method: "POST",
           headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ prompt: "Hello from the ProofPass demo origin" }),
+          body: JSON.stringify({ prompt: "Hello from the HashGate demo origin" }),
         }, { onSettled: (m) => { meta = m; } });
         const body = await res.json();
         $("api-out").textContent = JSON.stringify({ status: res.status, payment: meta, response: body }, null, 2);
@@ -977,28 +977,28 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
 </html>`;
 }
 
-export function createProofPassHandler({
-  host = process.env.PROOFPASS_HOST ?? "127.0.0.1",
-  port = Number(process.env.PROOFPASS_PORT ?? 8788),
+export function createHashGateHandler({
+  host = process.env.HASHGATE_HOST ?? "127.0.0.1",
+  port = Number(process.env.HASHGATE_PORT ?? 8788),
   ownerId = "pop-local-01",
-  payTo = process.env.PROOFPASS_PAY_TO ?? "",
-  walletPath = process.env.PROOFPASS_WALLET_PATH ?? "",
-  adminToken = process.env.PROOFPASS_ADMIN_TOKEN ?? "",
+  payTo = process.env.HASHGATE_PAY_TO ?? "",
+  walletPath = process.env.HASHGATE_WALLET_PATH ?? "",
+  adminToken = process.env.HASHGATE_ADMIN_TOKEN ?? "",
   allowRemoteAdmin = false,
   publicStats = false,
   publicDashboard = false,
-  trustProxyHeaders = process.env.PROOFPASS_TRUST_PROXY_HEADERS === "1",
+  trustProxyHeaders = process.env.HASHGATE_TRUST_PROXY_HEADERS === "1",
   verifyGoodBots = false,
   ogMeta = null,
-  stratumUrl = process.env.PROOFPASS_STRATUM_URL ?? "",
-  profile = process.env.PROOFPASS_PROFILE ?? "quai/scrypt-v1",
-  baseAmount = BigInt(process.env.PROOFPASS_BASE_AMOUNT ?? "1024"),
-  expressBaseAmount = BigInt(process.env.PROOFPASS_EXPRESS_BASE_AMOUNT ?? "65536"),
-  channelBasePrice = BigInt(process.env.PROOFPASS_CHANNEL_PRICE_WEI ?? "1000000000000000"),
-  mode = process.env.PROOFPASS_MODE ?? "always",
-  surgePolicy = process.env.PROOFPASS_SURGE_POLICY ?? "queue",
-  enforcement = process.env.PROOFPASS_ENFORCEMENT ?? "enforce",
-  originUrl = process.env.PROOFPASS_ORIGIN_URL ?? "",
+  stratumUrl = process.env.HASHGATE_STRATUM_URL ?? "",
+  profile = process.env.HASHGATE_PROFILE ?? "quai/scrypt-v1",
+  baseAmount = BigInt(process.env.HASHGATE_BASE_AMOUNT ?? "1024"),
+  expressBaseAmount = BigInt(process.env.HASHGATE_EXPRESS_BASE_AMOUNT ?? "65536"),
+  channelBasePrice = BigInt(process.env.HASHGATE_CHANNEL_PRICE_WEI ?? "1000000000000000"),
+  mode = process.env.HASHGATE_MODE ?? "always",
+  surgePolicy = process.env.HASHGATE_SURGE_POLICY ?? "queue",
+  enforcement = process.env.HASHGATE_ENFORCEMENT ?? "enforce",
+  originUrl = process.env.HASHGATE_ORIGIN_URL ?? "",
   originSocket = "",
   logDir = "",
   fleetPolicy = null,
@@ -1019,7 +1019,7 @@ export function createProofPassHandler({
   queueAbandonMs = 10_000,
   localMinerUrl = "http://127.0.0.1:8402",
   appSessionCookie = "",
-  appSessionSecret = process.env.PROOFPASS_APP_SESSION_SECRET ?? "",
+  appSessionSecret = process.env.HASHGATE_APP_SESSION_SECRET ?? "",
   interactiveApiPrefixes = [],
   meteredApiPrefixes = ["/api/"],
   expressOnlyApi = false,
@@ -1035,13 +1035,13 @@ export function createProofPassHandler({
   customWorkVerifier = null,
   publicLogs = false,
   geoLookup = null,
-  location = parseLocationString(process.env.PROOFPASS_LOCATION),
+  location = parseLocationString(process.env.HASHGATE_LOCATION),
   syntheticTrafficToken = "",
   demoTraffic = false,
   logSize = 2000,
 } = {}) {
   if (appSessionCookie && (typeof appSessionSecret !== "string" || appSessionSecret.length < 32)) {
-    throw new Error("proofpass: appSessionSecret (>= 32 chars) is required when appSessionCookie is configured");
+    throw new Error("hashgate: appSessionSecret (>= 32 chars) is required when appSessionCookie is configured");
   }
 
   if (originSocket) {
@@ -1073,7 +1073,7 @@ export function createProofPassHandler({
   const standardSlotLimit = Math.max(1, maxOriginConcurrent - resolvedExpressReserve - resolvedTrustedReserve);
 
   const interstitialTpl = readFileSync(path.join(embeddedDir, "interstitial.html"), "utf8");
-  const fetchHelperJs = readFileSync(path.join(embeddedDir, "proofpass-fetch.mjs"), "utf8");
+  const fetchHelperJs = readFileSync(path.join(embeddedDir, "hashgate-fetch.mjs"), "utf8");
   const widgetJs = readFileSync(path.join(embeddedDir, "widget.js"), "utf8");
 
   const ogTagsHtml = ogMeta
@@ -1124,7 +1124,7 @@ export function createProofPassHandler({
     if (req.__ppSynthetic !== undefined) return req.__ppSynthetic;
     let ok = false;
     if (syntheticTokenBuf && isLoopbackAddress(req.socket?.remoteAddress)) {
-      const got = Buffer.from(String(req.headers["x-proofpass-synthetic"] ?? ""));
+      const got = Buffer.from(String(req.headers["x-hashgate-synthetic"] ?? ""));
       ok = got.length === syntheticTokenBuf.length && timingSafeEqual(got, syntheticTokenBuf);
     }
     req.__ppSynthetic = ok;
@@ -1220,7 +1220,7 @@ export function createProofPassHandler({
     stratumSocket = net.createConnection({ host: sHost, port: sPort });
     let stratumBuf = "";
     stratumSocket.on("connect", () => {
-      stratumSocket.write(`{"id":1,"method":"mining.subscribe","params":["proofpass/1.0"]}\n`);
+      stratumSocket.write(`{"id":1,"method":"mining.subscribe","params":["hashgate/1.0"]}\n`);
       stratumSocket.write(`{"id":2,"method":"mining.authorize","params":["${resolvedPayTo}","frequency=5"]}\n`);
     });
     stratumSocket.on("data", (chunk) => {
@@ -1401,8 +1401,8 @@ export function createProofPassHandler({
     if (appSessionCookie) {
       rawToken = parseCookiePair(req.headers.cookie, appSessionCookie);
     }
-    if (!rawToken && trustProxyHeaders && req.headers["x-proofpass-verified-session"]) {
-      rawToken = String(req.headers["x-proofpass-verified-session"]).trim();
+    if (!rawToken && trustProxyHeaders && req.headers["x-hashgate-verified-session"]) {
+      rawToken = String(req.headers["x-hashgate-verified-session"]).trim();
     }
     if (!rawToken) return null;
     const [raw, sig] = rawToken.split(".");
@@ -1435,7 +1435,7 @@ export function createProofPassHandler({
     const authHdr = String(req.headers.authorization ?? "");
     const headerToken = authHdr.toLowerCase().startsWith("bearer ")
       ? authHdr.slice(7).trim()
-      : String(req.headers["x-proofpass-admin-token"] ?? "").trim();
+      : String(req.headers["x-hashgate-admin-token"] ?? "").trim();
     const expBuf = Buffer.from(resolvedAdminToken);
     const gotBuf = Buffer.from(headerToken);
     if (gotBuf.length !== expBuf.length || !timingSafeEqual(gotBuf, expBuf)) {
@@ -1926,7 +1926,7 @@ export function createProofPassHandler({
       payTo: resolvedPayTo,
       maxTimeoutSeconds: 60,
       extra: {
-        name: "proofpass-local-hmac-voucher",
+        name: "hashgate-local-hmac-voucher",
         version: "1",
         lane: "express",
         settlementMode: "local-hmac-simulation",
@@ -2222,7 +2222,7 @@ export function createProofPassHandler({
       const lower = k.toLowerCase();
       if (v === undefined) continue;
       if (HOP_BY_HOP_HEADERS.has(lower) || connTokens.has(lower)) continue;
-      if (lower === "x-proofpass-synthetic") continue;
+      if (lower === "x-hashgate-synthetic") continue;
       if (
         !trustProxyHeaders &&
         (lower === "x-ja4-fingerprint" ||
@@ -2231,7 +2231,7 @@ export function createProofPassHandler({
           lower === "x-real-ip" ||
           lower === "x-forwarded-proto" ||
           lower === "x-forwarded-host" ||
-          lower === "x-proofpass-verified-session")
+          lower === "x-hashgate-verified-session")
       ) {
         continue;
       }
@@ -2327,11 +2327,11 @@ export function createProofPassHandler({
       }
       if (slot.bypassedQueue) {
         stats.expressQueueBypasses++;
-        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "express-priority" };
-      } else if (slot.priority === "express" && !extraHeaders["x-proofpass-lane"]) {
-        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "express-priority" };
-      } else if (slot.priority === "trusted" && !extraHeaders["x-proofpass-lane"]) {
-        extraHeaders = { ...extraHeaders, "x-proofpass-lane": "trusted-session" };
+        extraHeaders = { ...extraHeaders, "x-hashgate-lane": "express-priority" };
+      } else if (slot.priority === "express" && !extraHeaders["x-hashgate-lane"]) {
+        extraHeaders = { ...extraHeaders, "x-hashgate-lane": "express-priority" };
+      } else if (slot.priority === "trusted" && !extraHeaders["x-hashgate-lane"]) {
+        extraHeaders = { ...extraHeaders, "x-hashgate-lane": "trusted-session" };
       }
 
       const rawBody = await readBodyLimited(req, maxBodyBytes);
@@ -2417,7 +2417,7 @@ export function createProofPassHandler({
             JSON.stringify({
               ok: true,
               lane: slot.priority,
-              message: "Paid POST API call unlocked via ProofPass API gate!",
+              message: "Paid POST API call unlocked via HashGate API gate!",
               echo: parsed,
               time: new Date(nowFn()).toISOString(),
             }),
@@ -2432,7 +2432,7 @@ export function createProofPassHandler({
             profile,
             baseAmount,
             sessionTtlSec,
-            version: PROOFPASS_VERSION,
+            version: HASHGATE_VERSION,
           }),
         );
         return;
@@ -2536,7 +2536,7 @@ export function createProofPassHandler({
         res.end(
           JSON.stringify({
             x402Version: 2,
-            product: "proofpass",
+            product: "hashgate",
             version: "1.0.0",
             lanes: ["standard", "express"],
             schemes: ["work", "channel"],
@@ -2551,17 +2551,17 @@ export function createProofPassHandler({
         );
         return;
       }
-      if (u.pathname === "/__proofpass/fetch.mjs" || u.pathname === "/__x402/x402-fetch.mjs") {
+      if (u.pathname === "/__hashgate/fetch.mjs" || u.pathname === "/__x402/x402-fetch.mjs") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" });
         res.end(fetchHelperJs);
         return;
       }
-      if (u.pathname === "/__proofpass/widget.js") {
+      if (u.pathname === "/__hashgate/widget.js") {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" });
         res.end(widgetJs);
         return;
       }
-      if (u.pathname === "/__proofpass/no-wasm") {
+      if (u.pathname === "/__hashgate/no-wasm") {
         const nowSec = Math.floor(nowFn() / 1000);
         const pfx = clientIpPrefix(req, trustFor(req));
         let nb = noWasmBuckets.get(pfx);
@@ -2594,14 +2594,14 @@ export function createProofPassHandler({
           JSON.stringify({ aud: safeHost, readyAt: nowSec + 3, exp: nowSec + 60, nonce: randomBytes(6).toString("hex") }),
         ).toString("base64url");
         const tSig = createHmac("sha256", queueSecret).update("nowasm|" + tRaw).digest("base64url");
-        const nextHref = `/__proofpass/no-wasm?return=${encodeURIComponent(safeRet)}&ticket=${tRaw}.${tSig}`;
+        const nextHref = `/__hashgate/no-wasm?return=${encodeURIComponent(safeRet)}&ticket=${tRaw}.${tSig}`;
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(
-          `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3;url=${escapeHtml(nextHref)}"><title>No-WASM Queue · ProofPass</title></head><body style="font-family:system-ui,sans-serif;background:#061711;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;"><main style="max-width:400px;padding:24px;border-radius:14px;background:#0b221a;border:1px solid #173b2e;"><h1 style="font-size:18px;margin:0 0 8px;">WebAssembly unavailable</h1><p style="font-size:13.5px;color:#94a3b8;margin:0;">Admitting your browser via the 3-second low-rate fallback queue…</p></main></body></html>`,
+          `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="3;url=${escapeHtml(nextHref)}"><title>No-WASM Queue · HashGate</title></head><body style="font-family:system-ui,sans-serif;background:#061711;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;"><main style="max-width:400px;padding:24px;border-radius:14px;background:#0b221a;border:1px solid #173b2e;"><h1 style="font-size:18px;margin:0 0 8px;">WebAssembly unavailable</h1><p style="font-size:13.5px;color:#94a3b8;margin:0;">Admitting your browser via the 3-second low-rate fallback queue…</p></main></body></html>`,
         );
         return;
       }
-      if (u.pathname === "/__proofpass/dashboard") {
+      if (u.pathname === "/__hashgate/dashboard") {
         if (!publicDashboard && !allowRemoteAdmin && !isLoopbackAddress(req.socket?.remoteAddress)) {
           res.writeHead(403, { "content-type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ error: "admin_loopback_only" }));
@@ -2616,12 +2616,12 @@ export function createProofPassHandler({
         res.end(DASHBOARD_HTML);
         return;
       }
-      if (u.pathname === "/__proofpass/bot-inspect") {
+      if (u.pathname === "/__hashgate/bot-inspect") {
         res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
         res.end(JSON.stringify(assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) }), null, 2));
         return;
       }
-      if (u.pathname === "/__proofpass/challenge") {
+      if (u.pathname === "/__hashgate/challenge") {
         const nowSec = Math.floor(nowFn() / 1000);
         const pfxRate = checkPrefixRate(req, nowSec);
         if (pfxRate.overLimit) {
@@ -2630,7 +2630,7 @@ export function createProofPassHandler({
           res.end(JSON.stringify({ error: "rate_limit_exceeded", retryAfterSeconds: 60 }));
           return;
         }
-        const routeKey = `${safeHost}:/__proofpass/challenge`;
+        const routeKey = `${safeHost}:/__hashgate/challenge`;
         if (!req.headers["payment-signature"]) {
           pfxRate.bucket.unpaidCount++;
           send402(req, res, safeHost, u.pathname, u.search, routeKey, "interactive_app", 0);
@@ -2649,7 +2649,7 @@ export function createProofPassHandler({
         res.end(JSON.stringify({ ok: true, token }));
         return;
       }
-      if (u.pathname === "/__proofpass/verify" && req.method === "POST") {
+      if (u.pathname === "/__hashgate/verify" && req.method === "POST") {
         const rawBody = await readBodyLimited(req, 65536);
         let parsed = {};
         try {
@@ -2662,12 +2662,12 @@ export function createProofPassHandler({
           return;
         }
         stats.formsVerified++;
-        logEvent("POST", "/__proofpass/verify", "form_verified", result.claims.gid);
+        logEvent("POST", "/__hashgate/verify", "form_verified", result.claims.gid);
         res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ success: true, grantId: result.claims.gid, proof: result.claims.fp }));
         return;
       }
-      if (u.pathname === "/__proofpass/admin" && req.method === "POST") {
+      if (u.pathname === "/__hashgate/admin" && req.method === "POST") {
         const auth = verifyAdminBearer(req);
         if (!auth.ok) {
           res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
@@ -2709,7 +2709,7 @@ export function createProofPassHandler({
         res.end(JSON.stringify(result.body));
         return;
       }
-      if (u.pathname === "/__proofpass/logs") {
+      if (u.pathname === "/__hashgate/logs") {
         const auth = verifyAdminBearer(req);
         const sp = parsedUrl.searchParams;
         const type = ["access", "security", "audit"].includes(sp.get("type")) ? sp.get("type") : "access";
@@ -2735,7 +2735,7 @@ export function createProofPassHandler({
         res.end(JSON.stringify({ ...out, redacted: !auth.ok }));
         return;
       }
-      if (u.pathname === "/__proofpass/stats" || u.pathname === "/__x402/stats") {
+      if (u.pathname === "/__hashgate/stats" || u.pathname === "/__x402/stats") {
         const auth = verifyAdminBearer(req);
         if (!publicStats && !auth.ok) {
           res.writeHead(auth.status, { "content-type": "application/json; charset=utf-8" });
@@ -2768,7 +2768,7 @@ export function createProofPassHandler({
         );
         return;
       }
-      if (u.pathname === "/__proofpass/logout" || u.pathname === "/__x402/logout") {
+      if (u.pathname === "/__hashgate/logout" || u.pathname === "/__x402/logout") {
         res.writeHead(302, {
           location: "/",
           "set-cookie": [
@@ -2799,13 +2799,13 @@ export function createProofPassHandler({
           tctx.lane = "crawler";
           if (tctx.bot) tctx.bot.class = "verified_crawler";
         }
-        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-crawler": "verified" });
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-hashgate-crawler": "verified" });
         return;
       }
 
       if (accessAllowRule) {
         setLane("allowlisted");
-        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-lane": "allowlisted" });
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-hashgate-lane": "allowlisted" });
         return;
       }
 
@@ -2879,7 +2879,7 @@ export function createProofPassHandler({
             u,
             safeHost,
             routeClass,
-            { "x-proofpass-lane": "trusted-session" },
+            { "x-hashgate-lane": "trusted-session" },
             "trusted",
           );
           return;
@@ -2920,7 +2920,7 @@ export function createProofPassHandler({
         stats.observeWouldChallenge++;
         setLane("observe");
         logEvent(req.method ?? "GET", u.pathname, "observe_pass", "would_challenge_402");
-        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-proofpass-observe": "would-challenge" });
+        await forwardWithPostGateChecks(req, res, u, safeHost, routeClass, { "x-hashgate-observe": "would-challenge" });
         return;
       }
 
@@ -2952,11 +2952,11 @@ export function createProofPassHandler({
   };
 
   const CONSOLE_PATHS = new Set([
-    "/__proofpass/stats",
+    "/__hashgate/stats",
     "/__x402/stats",
-    "/__proofpass/logs",
-    "/__proofpass/admin",
-    "/__proofpass/dashboard",
+    "/__hashgate/logs",
+    "/__hashgate/admin",
+    "/__hashgate/dashboard",
   ]);
 
   // Every request except the console's own polling is measured: the wrapper opens a telemetry
@@ -3036,7 +3036,7 @@ export function createProofPassHandler({
     const health = load >= 0.98 && queueDepth > 0 ? "unhealthy" : load >= 0.7 || queueDepth > 0 || verSat >= 0.9 ? "under_load" : "healthy";
     const mem = process.memoryUsage();
     return {
-      version: PROOFPASS_VERSION,
+      version: HASHGATE_VERSION,
       runtime: `node ${process.version}`,
       now: nowMs,
       auth: { authenticated: includePrivate, publicLogs: publicLogs === "redacted" ? "redacted" : "off" },
@@ -3386,10 +3386,10 @@ export function createProofPassHandler({
   };
 }
 
-export async function startProofPassServer(options = {}) {
-  const host = options.host ?? process.env.PROOFPASS_HOST ?? "127.0.0.1";
-  const port = Number(options.port ?? process.env.PROOFPASS_PORT ?? 8788);
-  const instance = createProofPassHandler({ ...options, host, port });
+export async function startHashGateServer(options = {}) {
+  const host = options.host ?? process.env.HASHGATE_HOST ?? "127.0.0.1";
+  const port = Number(options.port ?? process.env.HASHGATE_PORT ?? 8788);
+  const instance = createHashGateHandler({ ...options, host, port });
   const server = http.createServer(instance.handler);
   try {
     await instance.startFleetPolicy();

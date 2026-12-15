@@ -2,7 +2,7 @@ import { createPrivateKey, createPublicKey, randomUUID, sign, verify } from "nod
 import { open, rename, unlink } from "node:fs/promises";
 
 const MAX_BYTES = 256 * 1024;
-const DOMAIN = "proofpass-fleet-policy-v1\0";
+const DOMAIN = "hashgate-fleet-policy-v1\0";
 
 function keyFor(pem, type) {
   const key = type === "private" ? createPrivateKey(pem) : createPublicKey(pem);

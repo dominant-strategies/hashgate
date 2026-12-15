@@ -1,4 +1,4 @@
-// Synthetic demo traffic for `proofpass demo`.
+// Synthetic demo traffic for `hashgate demo`.
 //
 // A worker thread drives real HTTP requests through the running gate so the admin console has
 // something to show: browsers that solve the WASM proof and keep browsing on their session,
@@ -31,9 +31,9 @@ export function startDemoTraffic({ baseUrl, token, rate = 3, mintVoucher = null 
 }
 
 if (!isMainThread && workerData?.baseUrl) {
-  const fetchDir = existsSync(path.join(here, "proofpass-fetch.mjs")) ? here : path.resolve(here, "..", "embedded");
+  const fetchDir = existsSync(path.join(here, "hashgate-fetch.mjs")) ? here : path.resolve(here, "..", "embedded");
   const { decodeBase64Json, encodeBase64Json, selectWorkOffer, solveWorkOffer } = await import(
-    pathToFileURL(path.join(fetchDir, "proofpass-fetch.mjs")).href
+    pathToFileURL(path.join(fetchDir, "hashgate-fetch.mjs")).href
   );
   runTraffic({ ...workerData, decodeBase64Json, encodeBase64Json, selectWorkOffer, solveWorkOffer });
 }
@@ -116,7 +116,7 @@ function runTraffic({ baseUrl, token, rate, decodeBase64Json, encodeBase64Json, 
 
   function headersFor(v, extra = {}) {
     const h = {
-      "x-proofpass-synthetic": token,
+      "x-hashgate-synthetic": token,
       "x-forwarded-for": v.ip,
       "cf-ipcountry": v.country,
       ...(v.ua ? { "user-agent": v.ua } : { "user-agent": "" }),

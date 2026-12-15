@@ -315,7 +315,7 @@ export async function solveWorkOffer(offer, { maxMilliseconds = 15000, workers, 
   });
 }
 
-export async function proofPassFetch(input, init = {}, options = {}) {
+export async function hashGateFetch(input, init = {}, options = {}) {
   // A queued browser may receive a grant on a 503. A metered 503 may spend nothing.
   function hasReceipt(response, offer) {
     try {
@@ -401,4 +401,4 @@ export async function proofPassFetch(input, init = {}, options = {}) {
   return paid;
 }
 
-export const x402Fetch = proofPassFetch;
+export const x402Fetch = hashGateFetch;

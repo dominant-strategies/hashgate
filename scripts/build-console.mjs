@@ -1,4 +1,4 @@
-// Builds the admin console (served at /__proofpass/dashboard) into one self-contained HTML file.
+// Builds the admin console (served at /__hashgate/dashboard) into one self-contained HTML file.
 //
 //   node scripts/build-console.mjs
 //

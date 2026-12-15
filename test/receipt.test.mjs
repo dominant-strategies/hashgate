@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { proofPassFetch, encodeBase64Json } from "../embedded/proofpass-fetch.mjs";
+import { hashGateFetch, encodeBase64Json } from "../embedded/hashgate-fetch.mjs";
 
 test("voucher callback requires a matching successful receipt, independently of application status", async () => {
   const offer = { network: "local-hmac", scheme: "channel", asset: "QUAI-LOCAL-VOUCHER",
@@ -14,7 +14,7 @@ test("voucher callback requires a matching successful receipt, independently of 
     [503, receipt, 1], [200, receipt, 1],
   ]) {
     let calls = 0;
-    const reply = await proofPassFetch("https://example.org", {}, {
+    const reply = await hashGateFetch("https://example.org", {}, {
       fastLaneVoucher: "demo",
       onSettled() { calls++; },
       fetch(_url, init) {

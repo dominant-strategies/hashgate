@@ -1,4 +1,4 @@
-// ProofPass console telemetry: bounded-memory traffic analytics for the admin console.
+// HashGate console telemetry: bounded-memory traffic analytics for the admin console.
 //
 // Everything here is fixed-size so a flood of unique IPs, paths or hosts can never grow memory:
 //   - a 24h ring of per-minute counters (time series),

@@ -11,7 +11,7 @@ import test from "node:test";
 import { createDurableLogs } from "../src/durable-logs.mjs";
 import { createFleetPolicy, signFleetPolicy } from "../src/fleet-policy.mjs";
 import { originSshArgs } from "../src/private-origin.mjs";
-import { createProofPassHandler } from "../src/server.mjs";
+import { createHashGateHandler } from "../src/server.mjs";
 
 const payTo = "0x00112233445566778899aabbccddeeff00112233";
 const adminToken = "test-operations-admin-token";
@@ -26,11 +26,11 @@ const policy = {
 };
 
 function edge(options = {}) {
-  return createProofPassHandler({ payTo, adminToken, walletPath: "", originUrl: "", stratumUrl: "", ...options });
+  return createHashGateHandler({ payTo, adminToken, walletPath: "", originUrl: "", stratumUrl: "", ...options });
 }
 
 async function directory(t) {
-  const dir = await mkdtemp(path.join(tmpdir(), "proofpass-ops-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "hashgate-ops-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -133,15 +133,15 @@ test("fleet policy governs real admission and writes an audit record", async (t)
   t.after(() => instance.close());
   await instance.startFleetPolicy();
   assert.equal((await request(instance, "/")).statusCode, 200);
-  const admin = await request(instance, "/__proofpass/admin", {
+  const admin = await request(instance, "/__hashgate/admin", {
     admin: true, method: "POST", headers: { "content-type": "application/json" }, body: '{"enforcement":"enforce"}',
   });
   assert.equal(admin.statusCode, 409);
-  const result = await request(instance, "/__proofpass/stats?view=console", { admin: true });
+  const result = await request(instance, "/__hashgate/stats?view=console", { admin: true });
   assert.equal(JSON.parse(result.body).console.fleetPolicy.revision, 1);
   await request(instance, "/?passphrase=private", { headers: { "user-agent": "private" } });
   await instance.close();
-  const logs = await readFile(path.join(dir, "proofpass.jsonl"), "utf8");
+  const logs = await readFile(path.join(dir, "hashgate.jsonl"), "utf8");
   const entries = logs.trim().split("\n").map(JSON.parse);
   assert.equal(entries.filter((entry) => entry.type === "audit" && entry.action === "fleet_policy").length, 1);
   assert.equal(entries.filter((entry) => entry.type === "access").length, 2);
@@ -150,7 +150,7 @@ test("fleet policy governs real admission and writes an audit record", async (t)
 
 test("durable logs rotate with a fixed file count and keep security event types", async (t) => {
   const dir = await directory(t);
-  const file = path.join(dir, "proofpass.jsonl");
+  const file = path.join(dir, "hashgate.jsonl");
   const options = { maxFileBytes: 86, files: 2 };
   for (let id = 1; id <= 3; id++) {
     const logs = createDurableLogs(dir, options);
@@ -164,7 +164,7 @@ test("durable logs rotate with a fixed file count and keep security event types"
 });
 
 test("private origin sends an admitted request over the configured Unix socket", async (t) => {
-  const socket = "/run/proofpass/origin.sock";
+  const socket = "/run/hashgate/origin.sock";
   const headers = { "content-type": "application/json", connection: "x-remove", "x-remove": "request hop" };
   const targets = [];
   let fail = false;
