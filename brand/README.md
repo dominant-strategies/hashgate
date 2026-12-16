@@ -1,5 +1,12 @@
 # HashGate brand
 
-The lower crossbar of the hash opens into a doorway. The two slanted posts end in angled cuts. Use [the square mark](hashgate.svg) for favicons, small icons and avatars. The outlined Archivo wordmark comes in [dark](wordmark.svg) and [light](wordmark-light.svg) versions and needs no installed font. The PNG uses a white background.
+**Slipstream** is the HashGate symbol. Two flowing bands and a single dot suggest a request moving through the gateway. Keep the dot separate and leave at least one dot diameter of clear space around the mark.
 
-Use pine `#06251F` and mint `#50F3AC`. Keep the center portal gap open and allow at least the width of a pillar around the icon. Write the name as **HashGate**. Package names and CLI commands use `hashgate`.
+| Use | Artwork |
+|---|---|
+| Headers and light backgrounds | [Pine wordmark](wordmark.svg) or [standalone symbol](slipstream.svg) |
+| Dark backgrounds | [Mint symbol and white lettering](wordmark-light.svg) |
+| Favicons, app icons and avatars | [Mint on a pine tile](hashgate.svg) |
+| Documents and slides | [PNG on white](wordmark.png) |
+
+Use pine `#06251F` and mint `#50F3AC`. The SVG wordmarks use outlined Archivo lettering and require no installed fonts. Write the product name as **HashGate**. Package names and CLI commands use `hashgate`.
