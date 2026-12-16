@@ -760,7 +760,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
   <header>
     <div class="wrap">
       <a class="brand" href="/">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" fill-rule="evenodd" d="M17 52V30H11V24H17.13A15 15 0 0 1 46.87 24H53V30H47V37H53V43H47V52H40V43H36V37H40V30H24V37H28V43H24V52H17ZM24.25 24H39.75A8 8 0 0 0 24.25 24Z"/></svg>
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M23 12H31L28.75 21h12L43 12H51l-2.25 9H56L54.5 27H47.25L46 32H53L51.5 38H44.5L41 52L34 48L39.25 27h-12L22 48L13 52L16.5 38H8L9.5 32H18L19.25 27H12L13.5 21H20.75Z"/></svg>
         HashGate
       </a>
       <span class="chip hide-sm">Demo origin</span>

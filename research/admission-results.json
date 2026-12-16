@@ -5,7 +5,7 @@
   "node": "v24.22.1",
   "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
   "source": "hashgate",
-  "gatewaySourceSha256": "d7ca939378cc0e5586bc4d07c5582d46f0c789c60ec64f6ad511bee6eec93b54",
+  "gatewaySourceSha256": "e053101cadad369cc83dc125f8265d81dc62a4aeac64539f3b6f20f5236158ed",
   "clientSourceSha256": "3e8bf337e3a7d0a458a180af7884c578c17973b86f054b6604cde6333dd5e700",
   "independentGateways": {
     "meteredWorkTargets": [
