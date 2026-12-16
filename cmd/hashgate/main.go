@@ -49,8 +49,23 @@ func main() {
 	stratum := flag.String("stratum", "", "Optional Quai StratumX TCP endpoint (e.g. mining-us.stratumx.org:3334)")
 	profile := flag.String("profile", "quai/scrypt-v1", "Work profile")
 	baseAmount := flag.Uint64("base-amount", 1024, "Tier-0 base amount in expected guesses")
+	prefixDefault, present := os.LookupEnv("HASHGATE_AI_PREFIXES")
+	if !present {
+		prefixDefault = proxy.DefaultAIPrefixes
+	}
+	aiPaths := flag.String("ai-prefixes", prefixDefault, "Comma-separated metered AI endpoint prefixes")
+	aiCost := flag.Float64("ai-cost-usd", 0, "Assumed USD cost per denied AI POST for estimates")
+	if value := os.Getenv("HASHGATE_AI_COST_USD"); value != "" {
+		if err := flag.Set("ai-cost-usd", value); err != nil {
+			log.Fatal(err)
+		}
+	}
 	mode := flag.String("mode", "always", "Policy mode: always (Everyone Pays) or adaptive")
-	enforcement := flag.String("enforcement", "enforce", "Rollout mode: observe or enforce")
+	enforcementDefault := os.Getenv("HASHGATE_ENFORCEMENT")
+	if enforcementDefault == "" {
+		enforcementDefault = "enforce"
+	}
+	enforcement := flag.String("enforcement", enforcementDefault, "Rollout mode: observe or enforce")
 	wafEnabled := flag.Bool("waf", true, "Enable post-gate OWASP pattern inspection")
 	maxOrigin := flag.Int64("max-origin-concurrent", 256, "Waiting Room active origin concurrency limit")
 	flag.Parse()
@@ -80,6 +95,10 @@ func main() {
 		upstream = demoOriginHandler()
 	}
 
+	prefixes, err := proxy.ParseAIPrefixes(*aiPaths, *aiCost)
+	if err != nil {
+		log.Fatal(err)
+	}
 	shield := proxy.NewShieldHandler(proxy.Config{
 		OriginURL:           originURL,
 		Network:             "quai:9",
@@ -90,6 +109,8 @@ func main() {
 		StratumAddr:         *stratum,
 		Profile:             *profile,
 		BaseAmount:          *baseAmount,
+		AIPrefixes:          prefixes,
+		AICostUSD:           *aiCost,
 		Mode:                *mode,
 		Enforcement:         *enforcement,
 		SessionTTL:          10 * time.Minute,

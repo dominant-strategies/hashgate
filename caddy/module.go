@@ -22,20 +22,22 @@ func init() {
 
 // Middleware implements HashGate's HTTP 402 proof-of-work gate, pattern filter, and concurrency hold for Caddy v2.
 type Middleware struct {
-	OwnerID           string `json:"owner_id,omitempty"`
-	Network           string `json:"network,omitempty"`
-	PayTo             string `json:"pay_to,omitempty"`
-	WalletFile        string `json:"wallet_file,omitempty"`
-	AdminToken        string `json:"admin_token,omitempty"`
-	TrustProxyHeaders bool   `json:"trust_proxy_headers,omitempty"`
-	StratumAddr       string `json:"stratum_addr,omitempty"`
-	Profile           string `json:"profile,omitempty"`
-	BaseAmount        uint64 `json:"base_amount,omitempty"`
-	Mode              string `json:"mode,omitempty"`
-	Enforcement       string `json:"enforcement,omitempty"`
-	SessionTTL        string `json:"session_ttl,omitempty"`
-	WAF               bool   `json:"waf,omitempty"`
-	MaxOrigin         int64  `json:"max_origin_concurrent,omitempty"`
+	OwnerID           string  `json:"owner_id,omitempty"`
+	Network           string  `json:"network,omitempty"`
+	PayTo             string  `json:"pay_to,omitempty"`
+	WalletFile        string  `json:"wallet_file,omitempty"`
+	AdminToken        string  `json:"admin_token,omitempty"`
+	TrustProxyHeaders bool    `json:"trust_proxy_headers,omitempty"`
+	StratumAddr       string  `json:"stratum_addr,omitempty"`
+	Profile           string  `json:"profile,omitempty"`
+	BaseAmount        uint64  `json:"base_amount,omitempty"`
+	AIPrefixes        string  `json:"ai_prefixes,omitempty"`
+	AICostUSD         float64 `json:"ai_cost_usd,omitempty"`
+	Mode              string  `json:"mode,omitempty"`
+	Enforcement       string  `json:"enforcement,omitempty"`
+	SessionTTL        string  `json:"session_ttl,omitempty"`
+	WAF               bool    `json:"waf,omitempty"`
+	MaxOrigin         int64   `json:"max_origin_concurrent,omitempty"`
 
 	shield *proxy.ShieldHandler
 }
@@ -55,6 +57,13 @@ func (m *Middleware) Provision(_ caddy.Context) error {
 	if m.BaseAmount == 0 {
 		m.BaseAmount = 1024
 	}
+	if m.AIPrefixes == "" {
+		m.AIPrefixes = proxy.DefaultAIPrefixes
+	}
+	prefixes, err := proxy.ParseAIPrefixes(m.AIPrefixes, m.AICostUSD)
+	if err != nil {
+		return err
+	}
 	m.shield = proxy.NewShieldHandler(proxy.Config{
 		OwnerID:             m.OwnerID,
 		Network:             m.Network,
@@ -65,6 +74,8 @@ func (m *Middleware) Provision(_ caddy.Context) error {
 		StratumAddr:         m.StratumAddr,
 		Profile:             m.Profile,
 		BaseAmount:          m.BaseAmount,
+		AIPrefixes:          prefixes,
+		AICostUSD:           m.AICostUSD,
 		Mode:                m.Mode,
 		Enforcement:         m.Enforcement,
 		SessionTTL:          ttl,
@@ -144,6 +155,20 @@ func (m *Middleware) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 					return err
 				}
 				m.BaseAmount = v
+			case "ai_prefixes":
+				if !d.NextArg() {
+					return d.ArgErr()
+				}
+				m.AIPrefixes = d.Val()
+			case "ai_cost_usd":
+				if !d.NextArg() {
+					return d.ArgErr()
+				}
+				cost, err := strconv.ParseFloat(d.Val(), 64)
+				if err != nil {
+					return err
+				}
+				m.AICostUSD = cost
 			case "mode":
 				if !d.NextArg() {
 					return d.ArgErr()

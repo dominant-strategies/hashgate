@@ -23,17 +23,17 @@ type OfferFields struct {
 }
 
 type Controller struct {
-	OwnerID                string
-	BaseAmount             uint64
-	ExpressBaseAmount      uint64
-	MaxExpressTier         int
-	MaxStandardSubnetTier  int
-	EpochSeconds           int64
-	TargetExpressPerEpoch  int64
-	PassThroughLimit       int64
-	Mode                   string // "always" or "adaptive"
-	PolicyVersion          int
-	offerSecret            []byte
+	OwnerID               string
+	BaseAmount            uint64
+	ExpressBaseAmount     uint64
+	MaxExpressTier        int
+	MaxStandardTier       int
+	EpochSeconds          int64
+	TargetExpressPerEpoch int64
+	PassThroughLimit      int64
+	Mode                  string // "always" or "adaptive"
+	PolicyVersion         int
+	offerSecret           []byte
 
 	mu                  sync.Mutex
 	storeGeneration     uint64
@@ -63,7 +63,7 @@ func NewController(ownerID string, baseAmount uint64, epochSeconds int64, mode s
 		BaseAmount:            baseAmount,
 		ExpressBaseAmount:     65536,
 		MaxExpressTier:        8,
-		MaxStandardSubnetTier: 2, // Hard 4x ceiling on standard lane so phones never lock out
+		MaxStandardTier:       4, // API ceiling. Browser offers are capped separately at tier 2.
 		EpochSeconds:          epochSeconds,
 		TargetExpressPerEpoch: 32,
 		PassThroughLimit:      25,
@@ -149,8 +149,11 @@ func (c *Controller) StandardAmountForTier(tier int) string {
 	if tier < 0 {
 		tier = 0
 	}
-	if tier > c.MaxStandardSubnetTier {
-		tier = c.MaxStandardSubnetTier
+	if tier > c.MaxStandardTier {
+		tier = c.MaxStandardTier
+	}
+	if c.BaseAmount > ^uint64(0)>>uint(tier) {
+		return strconv.FormatUint(^uint64(0), 10)
 	}
 	return strconv.FormatUint(c.BaseAmount<<uint(tier), 10)
 }

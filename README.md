@@ -47,15 +47,15 @@ The demo sends synthetic browsers, bots, and API requests through the gateway. T
 ## Protect an origin
 
 ```sh
-npm start -- --origin http://127.0.0.1:3000 --enforcement observe
+npm start -- --origin http://127.0.0.1:3000
 ```
 
-**Observe** mode lets you see what the admission gate would do while forwarding those requests. **Enforce** mode requires eligible requests to clear admission. Use `--mode always` for regular gate enforcement or `--mode adaptive` to activate challenges under the configured load policy. Only use `--trust-proxy-headers` behind a proxy you control that replaces client-supplied forwarding headers.
+The Node and Go gateways start with enforcement on. The default `--mode always` requires admission on protected routes, with adaptive work pricing already active. For a staged rollout use `--enforcement observe` to forward ordinary unsigned requests while reviewing the console. Rate limits and filters can still apply. The separate `--mode adaptive` allows a small number of low-risk interactive requests through without work during quiet periods. Only use `--trust-proxy-headers` behind a proxy you control that replaces client-supplied forwarding headers.
 
 | Capability | Where to start |
 |---|---|
 | Browser sessions | Serve the built-in interstitial. Browsers solve the WASM challenge and receive a paced session. A delayed ticket is available when WASM is disabled. |
-| Metered APIs | Use [`@hashgate/fetch`](packages/fetch) to handle a 402 offer and retry with proof. The default metered prefix is `/api/`. |
+| Metered APIs | Use [`@hashgate/fetch`](packages/fetch) to handle a 402 offer and retry with proof. The default metered paths include `/api/` and the [AI routes](#metered-ai-routes) below. |
 | Hardware Pass | Run `node bin/hashgate.mjs miner` and explicitly pair the local bridge with your site. Add `--stratum tcp://host:3334` to the gateway to submit qualifying shares. |
 | Forms | Use [`@hashgate/widget`](packages/widget) for a first-party challenge and verify the single-use token server-side. |
 | Request filtering | Configure bypass paths, access rules, subnet rate limits, and the built-in post-admission pattern filter in the console. |
@@ -63,11 +63,41 @@ npm start -- --origin http://127.0.0.1:3000 --enforcement observe
 
 The demo's local HMAC vouchers simulate payment-channel admission. Funded channel settlement and global anycast are specified in the [network roadmap](docs/roadmap.md).
 
+### How work changes with activity
+
+A typical browser starts at 1,024 expected Scrypt trials. A busy site alone does not raise the browser price. HashGate tracks recent activity separately for browsers and metered APIs on each host and client address. Repeated invalid submissions and replays raise the price faster than routine traffic. Shared addresses can affect other users, so monitor mobile completion rates and your proxy configuration.
+
+| Standard work | Browser | Metered API |
+|---|---|---|
+| Default range | 1,024–4,096 trials | 1,024–16,384 trials |
+| Initial price signals | Automation markers or trusted datacenter classification | Request signals and prefix traffic |
+| After a successful proof | Short, signed `x402_access` pass | One request, even with a browser pass |
+
+A fresh challenge adds one activity point. A successful standard API settlement adds one more. An invalid submission or replay adds eight. One point fades every two seconds. The price doubles at 12, 24, 48 and 96 points, with caps of 4× for browsers and 16× for metered calls including initial signals. Expired or unmatched offers do not add points. An older, cheaper standard API proof can receive a fresh `402 work_step_up` before settlement. A valid queued retry keeps its signed price until expiry.
+
+Each process tracks up to 8,192 recent sources by keyed digest. Restarting the gateway clears this history. It has no shared threat feed or cross-site browser identifier. Proof of work prices requests, and faster hardware can reduce that cost. Use application quotas on expensive operations.
+
+A new pass lasts up to two minutes. An elevated-risk pass expires within one minute. Three successful uses make a normal pass eligible for renewal during the final fifth of its lifetime, provided activity has cooled down. Renewal keeps the grant ID, quotas and 30-minute hard deadline. The default renewed lifetime is ten minutes. Browser passes never cover metered requests.
+
+### Metered AI routes
+
+The defaults include `/api/ai`, `/api/chat`, `/api/generate`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` and `/v1/embeddings`. Each matches the exact path and its children. Use `--ai-prefixes` or `HASHGATE_AI_PREFIXES` to replace this list. Keep any required `/v1` routes in your list. Explicit bypass and interactive route settings take precedence.
+
+Open **Overview** in the signed-in console to see invalid submissions, stale offers, replays, higher-priced offers, pass renewals and denied AI attempts. The authenticated `GET /__hashgate/stats` response exposes the same counters under `admission`. Counters cover the current process lifetime.
+
+Set `--ai-cost-usd` or `HASHGATE_AI_COST_USD` to your average USD cost per model call. For example, if a call costs half a cent, run
+
+```sh
+npm start -- --origin http://127.0.0.1:3000 --ai-cost-usd 0.005
+```
+
+The estimate multiplies this price by enforced AI POST attempts rejected for invalid proofs, replays or prefix rate limits. Initial challenges, expired or unmatched offers, price changes, queue waits, synthetic traffic and Observe mode contribute zero. Retries can be counted more than once. The amount is hypothetical and stays unset until you supply a cost. Compare it with actual provider usage.
+
 ## Local configuration
 
 When the Node CLI creates a payout key it writes `.hashgate-wallet.json`. Keep wallet files, secrets, log files and signed policy state outside public directories and release archives. Set `--pay-to` for an existing address or `--wallet-file` to point to an existing private key file. Using a local job does not pay a mining reward.
 
-For Docker, build from this checkout with `docker build -t hashgate:local .`. The Caddy example accepts `HASHGATE_DOMAIN`, `HASHGATE_ORIGIN_URL`, `HASHGATE_PAY_TO` and `HASHGATE_ENFORCEMENT`. Persist `/data` and point Caddy at a reachable application origin. The example starts in Observe.
+For Docker, build from this checkout with `docker build -t hashgate:local .`. The Caddy example accepts `HASHGATE_DOMAIN`, `HASHGATE_ORIGIN_URL`, `HASHGATE_PAY_TO` and `HASHGATE_ENFORCEMENT`. Persist `/data` and point Caddy at a reachable application origin. The bundled Caddyfile defaults to Enforce. Set `HASHGATE_ENFORCEMENT=observe` for a staged rollout.
 
 ## Run multiple gateways
 

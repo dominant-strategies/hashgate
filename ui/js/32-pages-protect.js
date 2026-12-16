@@ -54,7 +54,7 @@ function simplePage({ ic, title, desc, build }) {
 PAGES["security/gate"] = simplePage({
   ic: "cpu",
   title: "Proof-of-work gate",
-  desc: "Unpaid requests get an HTTP 402 menu and clear it by solving a small WebAssembly proof, using a hardware pass, or presenting a voucher. No CAPTCHAs, no IP guessing.",
+  desc: "Unpaid requests get an HTTP 402 menu and clear it by solving a small WebAssembly proof, using a hardware pass, or presenting a voucher. Work adjusts with recent activity.",
   build(root) {
     const enfSlot = h("div");
     const modeSlot = h("div");
@@ -74,7 +74,7 @@ PAGES["security/gate"] = simplePage({
       h(
         "div",
         { class: "grid g2 mt" },
-        card({ title: "Standard lane difficulty", sub: "Per /24 (IPv4) or /64 (IPv6), from unpaid requests in the last minute", body: tiers }),
+        card({ title: "Standard lane difficulty", sub: "Recent activity raises work for this source. Quiet periods let it fall.", body: tiers }),
         card({ title: "Express lane pricing", sub: "Rises with express demand per epoch (EIP-1559 style), so ASICs bid against ASICs, not phones", body: express }),
       ),
       card({ title: "Payment lanes advertised in every 402", body: lanes, cls: "mt", bodyCls: "flush" }),
@@ -162,31 +162,26 @@ PAGES["security/gate"] = simplePage({
             "p",
             { class: "small muted", style: { marginBottom: 0 } },
             g.mode === "adaptive"
-              ? `The first ${g.passThroughLimit} unpaid interactive requests per ${g.epochSec}s epoch pass free; the rest are challenged.`
+              ? `Up to ${g.passThroughLimit} low-risk interactive requests per ${g.epochSec}s epoch can pass free. Metered APIs still require proof.`
               : "Every unauthenticated request to a protected route is challenged. Sessions and bypass rules still pass.",
           ),
           canEdit ? null : h("p", { class: "small faint", text: "Sign in to change policy." }),
         );
         }
-        const [t0, t1, t2] = g.standardTiers;
-        const [a, b] = g.subnetTierThresholds;
+        const [t0] = g.standardTiers;
         fill(
           tiers,
           h(
             "table",
             { class: "tbl tier-table" },
-            h("thead", {}, h("tr", {}, h("th", { text: "Tier" }), h("th", { text: "Unpaid requests / min" }), h("th", { class: "r", text: "Work per proof" }))),
+            h("thead", {}, h("tr", {}, h("th", { text: "Multiplier" }), h("th", { text: "Applies to" }), h("th", { class: "r", text: "Work per proof" }))),
             h(
               "tbody",
               {},
-              [
-                ["0", `under ${a}`, t0],
-                ["1", `${a}–${b}`, t1],
-                ["2", `over ${b}`, t2],
-              ].map(([tier, range, amt]) => h("tr", {}, h("td", { class: "b", text: `Tier ${tier}` }), h("td", { text: range }), h("td", { class: "r num mono", text: fmtHashes(amt) }))),
+              g.standardTiers.map((amt, tier) => h("tr", {}, h("td", { class: "b", text: `${2 ** tier}×` }), h("td", { text: tier <= 2 ? "Browser and API" : "Metered API" }), h("td", { class: "r num mono", text: fmtHashes(amt) }))),
             ),
           ),
-          h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Profile ", h("code", { text: g.profile }), ` on ${g.network}. Bot signals add up to two tiers. Floods stay isolated to their own subnet, capped at 4× base, so phones on shared networks never get locked out.`),
+          h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Profile ", h("code", { text: g.profile }), ` on ${g.network}. Repeated failures, replays and bursts raise work. Browser prices ignore overall traffic. API prices also consider request and network signals.`),
         );
         const gauge = h(
           "div",
@@ -206,7 +201,7 @@ PAGES["security/gate"] = simplePage({
           ]),
         );
         const laneRows = [
-          ["Standard browser lane", "work", `${fmtHashes(t0)} scrypt proof in a 3.1 KB WASM solver; mints a paced x402_access session`, ["ok", "Built · v1"]],
+          ["Standard browser lane", "work", `Starts at ${fmtHashes(t0)} with ${g.profile}. Issues a short x402_access pass.`, ["ok", "Built · v1"]],
           ["Express hardware pass", "work", `${fmtHashes(g.expressAmount)} share-grade work from a desk miner or paired local bridge; skips the waiting room`, ["ok", "Built · v1"]],
           ["Express voucher", "channel", "Local-HMAC voucher simulation (QUAI-LOCAL-VOUCHER); funded on-chain QUAI / Qi escrow is on the roadmap", ["warn", "Simulation"]],
         ];
@@ -226,7 +221,9 @@ PAGES["security/gate"] = simplePage({
         fill(
           session,
           kvGrid([
-            ["Session lifetime", fmtDur(g.sessionTtlSec)],
+            ["Initial pass", fmtDur(Math.min(120, g.sessionTtlSec, g.maxGrantTtlSec))],
+            ["Elevated risk", "Up to 60 seconds"],
+            ["Renewal after 3 uses", fmtDur(Math.min(g.sessionTtlSec, g.maxGrantTtlSec))],
             ["Max grant lifetime", fmtDur(g.maxGrantTtlSec)],
             ["Navigations per grant", fmtInt(g.maxNavigationsPerGrant)],
             ["Session passes", fmtInt(S.data.cookiePasses)],

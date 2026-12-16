@@ -7,6 +7,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { createAdmission, DEFAULT_AI_PREFIXES } from "./admission.mjs";
 import { createTelemetry, isPrivateAddress } from "./telemetry.mjs";
 import { createDurableLogs } from "./durable-logs.mjs";
 import { createFleetPolicy } from "./fleet-policy.mjs";
@@ -804,7 +805,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
     <section class="card steps" aria-label="How this request got here">
       <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 1</div><b>402 Payment Required</b><p>The first response to your browser was a price instead of a puzzle.</p></div>
       <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 2</div><b>Proof solved</b><p id="step-proof" data-base="${e(amount)}">About ${e(amountText)} <code>${e(profile)}</code> hashes, run in WebAssembly.</p></div>
-      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 3</div><b>Session issued</b><p>An HttpOnly <code>x402_access</code> cookie covers about ${e(ttlMin)} minutes of browsing.</p></div>
+      <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 3</div><b>Session issued</b><p>A short HttpOnly <code>x402_access</code> pass can renew for up to ${e(ttlMin)} minutes with regular use. Metered APIs still require work per call.</p></div>
       <div class="step"><div class="n"><span><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Step 4</div><b>Served by the origin</b><p>Rate limits and the WAF still checked this request on its way in.</p></div>
     </section>
 
@@ -878,14 +879,8 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
         sig.replaceChildren();
         if (!j.signals || !j.signals.length) sig.textContent = "None";
         else for (const s of j.signals) sig.append(el("span", "tag", s));
-        $("saw-tier").textContent = j.tierOffset ? "+" + j.tierOffset + " tier" + (j.tierOffset === 1 ? "" : "s") + " (harder proof)" : "None, base difficulty";
-        // Each tier doubles the work, up to 4x the base price.
-        const step = $("step-proof");
-        const base = Number(step.dataset.base) || 0;
-        if (base && j.tierOffset > 0) {
-          const code = step.querySelector("code");
-          step.replaceChildren(document.createTextNode("About " + fmt(base * 2 ** Math.min(2, j.tierOffset)) + " "), code, document.createTextNode(" hashes in WebAssembly: the " + fmt(base) + "-hash base price, raised by bot signals."));
-        }
+        $("saw-tier").textContent = j.tierOffset ? "Request signals detected" : "No request signals";
+        // The actual signed amount also depends on recent activity for this source.
       })
       .catch(() => { for (const id of ["saw-ja4", "saw-asn", "saw-signals", "saw-tier"]) $(id).textContent = "Unavailable"; });
 
@@ -1022,6 +1017,8 @@ export function createHashGateHandler({
   appSessionSecret = process.env.HASHGATE_APP_SESSION_SECRET ?? "",
   interactiveApiPrefixes = [],
   meteredApiPrefixes = ["/api/"],
+  aiPrefixes = process.env.HASHGATE_AI_PREFIXES?.split(",").map((p) => p.trim()).filter(Boolean) ?? DEFAULT_AI_PREFIXES,
+  aiCostUsd = Number(process.env.HASHGATE_AI_COST_USD ?? 0),
   expressOnlyApi = false,
   fastLaneSecret = randomBytes(32),
   cookieSecret: providedCookieSecret = null,
@@ -1040,6 +1037,7 @@ export function createHashGateHandler({
   demoTraffic = false,
   logSize = 2000,
 } = {}) {
+  const admission = createAdmission({ aiPrefixes, aiCostUsd });
   if (appSessionCookie && (typeof appSessionSecret !== "string" || appSessionSecret.length < 32)) {
     throw new Error("hashgate: appSessionSecret (>= 32 chars) is required when appSessionCookie is configured");
   }
@@ -1168,7 +1166,17 @@ export function createHashGateHandler({
   let epochExpressSettled = 0;
   let epochStandardArrivals = 0;
   const maxExpressTier = 8;
-  const maxStandardSubnetTier = 2;
+  // Browser work responds only to this client's activity. API pricing also
+  // retains its existing prefix and trusted request signals.
+  function pressure(req, safeHost, routeClass, add = 0) {
+    return admission.pressure(safeHost, clientIp(req, trustFor(req)), routeClass, Math.floor(nowFn() / 1000), add);
+  }
+
+  function requestTier(req, routeClass, subnetTier) {
+    const bot = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) });
+    if (routeClass === "metered_api") return Math.min(2, subnetTier + bot.tierOffset);
+    return Number(bot.signals.some((s) => s.startsWith("automated_ua:") || s === "datacenter_asn"));
+  }
 
   const stats = {
     ownerId,
@@ -1328,8 +1336,8 @@ export function createHashGateHandler({
     return expressTier;
   }
 
-  function standardAmountForSubnetTier(subnetTier) {
-    const clamped = Math.max(0, Math.min(maxStandardSubnetTier, subnetTier));
+  function standardAmountForTier(subnetTier) {
+    const clamped = Math.max(0, Math.min(4, subnetTier));
     return (baseAmount << BigInt(clamped)).toString();
   }
 
@@ -1359,6 +1367,7 @@ export function createHashGateHandler({
     }
     prefixBuckets.set(pfx, b);
     const subnetTier = b.unpaidCount > 120 ? 2 : b.unpaidCount > 30 ? 1 : 0;
+    req.__hgPrefixTier = subnetTier;
     return { bucket: b, overLimit: b.unpaidCount >= activeMaxReqPerMin, count: b.count, subnetTier };
   }
 
@@ -1369,7 +1378,7 @@ export function createHashGateHandler({
       activeBypasses.some((p) => (p.startsWith("=") ? pathname === p.slice(1) : pathname.startsWith(p)));
     if (isStaticBypass) return "public_static";
     if (interactiveApiPrefixes.some((p) => pathname.startsWith(p))) return "interactive_app";
-    if (meteredApiPrefixes.some((p) => pathname.startsWith(p) || pathname.includes(p))) return "metered_api";
+    if (admission.isAI(pathname) || meteredApiPrefixes.some((p) => pathname.startsWith(p) || pathname.includes(p))) return "metered_api";
     return "interactive_app";
   }
 
@@ -1525,12 +1534,16 @@ export function createHashGateHandler({
   function issueGrantCookie(req, safeHost, proofFp, lane = "standard", customNavQuota = maxNavigationsPerGrant) {
     const nowSec = Math.floor(nowFn() / 1000);
     const gid = createHmac("sha256", cookieSecret).update(`grant|${safeHost}|${proofFp}`).digest("hex").slice(0, 16);
+    const limited = proofFp.startsWith("nowasm:") || requestTier(req, "interactive_app", 0) > 0 ||
+      pressure(req, safeHost, "interactive_app") > 0;
+    const ceiling = limited ? Math.min(60, maxGrantTtlSec) : maxGrantTtlSec;
+    admission.counters.shortPasses++;
     const claims = {
       aud: safeHost,
       iat: nowSec,
       g0: nowSec,
-      exp: nowSec + Math.min(sessionTtlSec, maxGrantTtlSec),
-      gexp: nowSec + maxGrantTtlSec,
+      exp: nowSec + Math.min(120, sessionTtlSec, ceiling),
+      gexp: nowSec + ceiling,
       gid,
       lane,
       navCap: customNavQuota,
@@ -1545,6 +1558,7 @@ export function createHashGateHandler({
     const nowSec = Math.floor(nowFn() / 1000);
     const nextExp = Math.min(nowSec + sessionTtlSec, prevClaims.gexp ?? nowSec + sessionTtlSec);
     if (nextExp <= prevClaims.exp) return null;
+    admission.counters.earnedRenewals++;
     return encodeCookie(req, { ...prevClaims, iat: nowSec, exp: nextExp, seq: (prevClaims.seq ?? 0) + 1 }, nowSec);
   }
 
@@ -1593,8 +1607,9 @@ export function createHashGateHandler({
     }
     const lifetime = claims.exp - claims.iat;
     const rem = claims.exp - nowSec;
-    const canExtend = !claims.gexp || claims.exp < claims.gexp;
-    return { valid: true, refresh: canExtend && lifetime > 0 && rem <= lifetime / 5, overQuota: false, claims };
+    const canExtend = b.totalCount >= 3 && claims.exp < claims.gexp &&
+      rem <= lifetime / 5 && requestTier(req, "interactive_app", 0) === 0 && pressure(req, safeHost, "interactive_app") === 0;
+    return { valid: true, refresh: canExtend && lifetime > 0, overQuota: false, claims };
   }
 
   // Self-healing, server-expiring, one-time FIFO Waiting Room Queue
@@ -1833,8 +1848,7 @@ export function createHashGateHandler({
     const epoch = Math.floor(nowSec / epochSec);
     advanceEpoch(epoch);
     const expTier = expressTier;
-    // The browser price is fixed for this policy. Risk tiers apply only to metered APIs.
-    const stdAmount = standardAmountForSubnetTier(routeClass === "metered_api" ? standardTier : 0);
+    const stdAmount = standardAmountForTier(standardTier);
     const expWorkAmount = expressWorkAmountForTier(expTier);
     const chanAmount = channelAmountForTier(expTier);
     const job = getJob();
@@ -1952,7 +1966,16 @@ export function createHashGateHandler({
 
   function send402(req, res, safeHost, safePathname, search, routeKey, routeClass, standardTier = 0, errorReason = "") {
     stats.challengesIssued++;
+    if (safePathname !== "/__hashgate/challenge") {
+      const points = admission.failure(errorReason, safePathname, routeClass, req.method, activeEnforcement === "enforce", isSyntheticRequest(req));
+      const history = pressure(req, safeHost, routeClass, points);
+      const api = routeClass === "metered_api";
+      standardTier = Math.min(api ? 4 : 2, requestTier(req, routeClass, req.__hgPrefixTier ?? standardTier) + history);
+    }
     const reqObj = buildChallengeObject(req, safeHost, safePathname, search, routeKey, routeClass, standardTier, errorReason);
+    if (standardTier && reqObj.accepts[0]?.extra?.lane === "standard") {
+      admission.counters[routeClass === "metered_api" ? "apiEscalations" : "browserEscalations"]++;
+    }
     const replay = /^invalid_(work_settled|work_conflict|channel_replayed)$/.test(errorReason);
     const rejected = !replay && (String(errorReason).startsWith("invalid_") || errorReason === "insufficient_channel_increment");
     logEvent(
@@ -1999,7 +2022,7 @@ export function createHashGateHandler({
   }
 
   // Called ONLY AFTER an origin capacity slot has already been atomically acquired (when requireOriginSlot=true)!
-  function settleParsedSignature(req, res, parsedPayload, safeHost, safePathname, search, routeKey, routeClass, nowSec) {
+  function settleParsedSignature(req, res, parsedPayload, safeHost, safePathname, search, routeKey, routeClass, nowSec, queued = false) {
     const acc = parsedPayload.accepted;
     const curEpoch = Math.floor(nowSec / epochSec);
 
@@ -2136,6 +2159,13 @@ export function createHashGateHandler({
       return null;
     }
 
+    // Keep queued retries at their signed amount. Otherwise enforce the current
+    // API history floor even for a still-valid offer obtained earlier.
+    if (lane === "standard" && routeClass === "metered_api" && !queued &&
+        BigInt(acc.amount) < BigInt(standardAmountForTier(pressure(req, safeHost, routeClass)))) {
+      send402(req, res, safeHost, safePathname, search, routeKey, routeClass, 0, "work_step_up");
+      return null;
+    }
     if (activeVerifications >= maxConcurrentVerifications) {
       res.writeHead(503, { "content-type": "application/json; charset=utf-8", "retry-after": "1" });
       res.end(JSON.stringify({ error: "verification_busy", retryAfterSeconds: 1 }));
@@ -2169,6 +2199,7 @@ export function createHashGateHandler({
 
     const shareSubmitted = submitUpstreamShareIfQualifying(job, parsedPayload.payload.solution, verified.score);
     stats.proofsSettled++;
+    if (lane === "standard" && routeClass === "metered_api") pressure(req, safeHost, routeClass, 1);
     stats.hashesSettled += Number(acc.amount) || 0;
     if (lane === "express") {
       stats.expressSettled++;
@@ -2263,7 +2294,9 @@ export function createHashGateHandler({
     const activeSlots = totalActiveSlots();
     logEvent(req.method ?? "GET", u.pathname, "waiting_room", `pos=#${queuePosition} (${activeSlots}/${maxOriginConcurrent})`);
 
-    const expressChallenge = buildChallengeObject(req, safeHost, u.pathname, u.search, routeKey, routeClass, 0, "waiting_room_express_bypass_available");
+    const tier = Math.min(routeClass === "metered_api" ? 4 : 2,
+      requestTier(req, routeClass, req.__hgPrefixTier ?? 0) + pressure(req, safeHost, routeClass));
+    const expressChallenge = buildChallengeObject(req, safeHost, u.pathname, u.search, routeKey, routeClass, tier, "waiting_room_express_bypass_available");
     const wantsJson = String(req.headers.accept ?? "").includes("application/json");
     const expressSlotsOpen = expressDedicatedUsed < resolvedExpressReserve || sharedSlotsUsed < standardSlotLimit;
     const headers = {
@@ -2757,7 +2790,7 @@ export function createHashGateHandler({
               expressReserveSlots: resolvedExpressReserve,
               trustedReserveSlots: resolvedTrustedReserve,
               maxOriginConcurrent,
-              ...(auth.ok ? { bypassPrefixes: activeBypasses, recentEvents } : {}),
+              ...(auth.ok ? { bypassPrefixes: activeBypasses, recentEvents, admission: admission.report() } : {}),
               ...(parsedUrl.searchParams.get("view") === "console"
                 ? { console: buildConsoleView(auth.ok, String(parsedUrl.searchParams.get("range") ?? "24h")) }
                 : {}),
@@ -2852,7 +2885,7 @@ export function createHashGateHandler({
 
         let transferredToForward = false;
         try {
-          const settled = settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, routeClass, nowSec);
+          const settled = settleParsedSignature(req, res, peek.payload, safeHost, u.pathname, u.search, routeKey, routeClass, nowSec, heldSlot.clearQueueCookie);
           if (!settled) return;
           const extra = {
             "payment-response": settled.respHeader,
@@ -2910,6 +2943,7 @@ export function createHashGateHandler({
 
       if (pfxRate.overLimit) {
         stats.rateLimited++;
+        admission.denied(u.pathname, routeClass, req.method, activeEnforcement === "enforce", isSyntheticRequest(req));
         logEvent(req.method ?? "GET", u.pathname, "rate_limit_429", `unpaid=${pfxRate.bucket.unpaidCount}`);
         res.writeHead(429, { "content-type": "application/json; charset=utf-8", "retry-after": "60" });
         res.end(JSON.stringify({ error: "rate_limit_exceeded", retryAfterSeconds: 60 }));
@@ -2927,15 +2961,14 @@ export function createHashGateHandler({
       pfxRate.bucket.unpaidCount++;
       advanceEpoch(Math.floor(nowSec / epochSec));
       epochStandardArrivals++;
-      if (activeMode === "adaptive" && epochStandardArrivals <= passThroughLimit && routeClass === "interactive_app") {
+      if (activeMode === "adaptive" && epochStandardArrivals <= passThroughLimit && routeClass === "interactive_app" &&
+          requestTier(req, routeClass, 0) === 0 && pressure(req, safeHost, routeClass) === 0) {
         setLane("adaptive");
         await forwardWithPostGateChecks(req, res, u, safeHost, routeClass);
         return;
       }
 
-      const botRisk = assessBotSignals(req.headers, req.httpVersion, { trustProxyHeaders: trustFor(req) });
-      const stdTier = Math.min(maxStandardSubnetTier, pfxRate.subnetTier + botRisk.tierOffset);
-      send402(req, res, safeHost, u.pathname, u.search, routeKey, routeClass, stdTier);
+      send402(req, res, safeHost, u.pathname, u.search, routeKey, routeClass, pfxRate.subnetTier);
     } catch (err) {
       if (res.headersSent) {
         res.destroy();
@@ -3064,7 +3097,7 @@ export function createHashGateHandler({
         network: "quai:9",
         baseAmount: String(baseAmount),
         expressBaseAmount: String(expressBaseAmount),
-        standardTiers: [0, 1, 2].map((n) => standardAmountForSubnetTier(n)),
+        standardTiers: [0, 1, 2, 3, 4].map((n) => standardAmountForTier(n)),
         subnetTierThresholds: [30, 120],
         expressTier: tier,
         maxExpressTier,
