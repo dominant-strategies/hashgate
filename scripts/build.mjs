@@ -518,11 +518,11 @@ const INTERSTITIAL_HTML = `<!doctype html>
     :root {
       color-scheme: light dark;
       --bg: #fbfbfa; --panel: #fff; --line: #e8e6e3; --ink: #1c1917; --muted: #74706b;
-      --accent: #9a5f38; --ok: #0aac23; --bad: #dc3c3d;
+      --brand: #06251f; --accent: #9a5f38; --ok: #0aac23; --bad: #dc3c3d;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #121110; --panel: #1a1917; --line: #2c2926; --ink: #f2efec; --muted: #a19b95; --accent: #c98d5f; --ok: #22c55e; --bad: #f05252; }
+      :root { --bg: #121110; --panel: #1a1917; --line: #2c2926; --ink: #f2efec; --muted: #a19b95; --brand: #50f3ac; --accent: #c98d5f; --ok: #22c55e; --bad: #f05252; }
     }
     * { box-sizing: border-box; }
     body {
@@ -532,7 +532,7 @@ const INTERSTITIAL_HTML = `<!doctype html>
     }
     .card { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 1px 2px #1c19170f, 0 12px 32px #1c19170d; }
     .top { display: flex; align-items: center; gap: 9px; padding: 13px 20px; border-bottom: 1px solid var(--line); font-weight: 650; }
-    .top svg { width: 24px; height: 24px; }
+    .brand { width: 26px; height: 26px; flex: none; fill: var(--brand); }
     .tag { margin-left: auto; padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font: 600 11.5px var(--mono); }
     .in { padding: 22px 20px 20px; }
     .host { margin-bottom: 4px; color: var(--muted); font: 12.5px var(--mono); overflow-wrap: anywhere; }
@@ -557,7 +557,7 @@ const INTERSTITIAL_HTML = `<!doctype html>
 <body>
   <main class="card" role="status" aria-live="polite">
     <div class="top">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M23 12H31L28.75 21h12L43 12H51l-2.25 9H56L54.5 27H47.25L46 32H53L51.5 38H44.5L41 52L34 48L39.25 27h-12L22 48L13 52L16.5 38H8L9.5 32H18L19.25 27H12L13.5 21H20.75Z"/></svg>
+      <svg class="brand" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M3 27H10C23 27 23 15 40 15H46V21C32 23 27 39 10 39H3ZM7 49C28 46 30 29 52 29H61V41H54C41 41 37 53 22 53H7Z"/><circle cx="55" cy="16" r="5.5"/></svg>
       HashGate<span class="tag">HTTP 402</span>
     </div>
     <div class="in">

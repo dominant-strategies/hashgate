@@ -129,7 +129,8 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
   border-radius: 8px; border: 0; background: none; width: 100%; text-align: left; cursor: pointer;
 }
 .acct:hover { background: var(--hover); }
-.logo { width: 28px; height: 28px; flex: none; border-radius: 7px; }
+.logo { width: 30px; height: 30px; flex: none; fill: #06251f; }
+:root[data-theme="dark"] .logo { fill: #50f3ac; }
 .acct-text { min-width: 0; flex: 1; line-height: 1.2; }
 .acct-name { display: block; font-weight: 600; font-size: 13.5px; }
 .acct-sub { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

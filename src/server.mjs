@@ -678,7 +678,8 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
     header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
     header .wrap { display: flex; align-items: center; gap: 12px; height: 58px; }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; }
-    .brand svg { width: 28px; height: 28px; border-radius: 7px; }
+    .brand svg { width: 28px; height: 28px; fill: #06251f; }
+    @media (prefers-color-scheme: dark) { .brand svg { fill: #50f3ac; } }
     .chip { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 9px; }
     .grow { flex: 1; }
     .btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 600 13px var(--font); text-decoration: none; cursor: pointer; box-shadow: var(--shadow); white-space: nowrap; }
@@ -760,7 +761,7 @@ function renderDemoOriginHtml({ pathname = "/", lane = "", profile = "", baseAmo
   <header>
     <div class="wrap">
       <a class="brand" href="/">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#06251F"/><path fill="#50F3AC" d="M23 12H31L28.75 21h12L43 12H51l-2.25 9H56L54.5 27H47.25L46 32H53L51.5 38H44.5L41 52L34 48L39.25 27h-12L22 48L13 52L16.5 38H8L9.5 32H18L19.25 27H12L13.5 21H20.75Z"/></svg>
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M3 27H10C23 27 23 15 40 15H46V21C32 23 27 39 10 39H3ZM7 49C28 46 30 29 52 29H61V41H54C41 41 37 53 22 53H7Z"/><circle cx="55" cy="16" r="5.5"/></svg>
         HashGate
       </a>
       <span class="chip hide-sm">Demo origin</span>
