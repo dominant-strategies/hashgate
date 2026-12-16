@@ -11,6 +11,8 @@ import test from "node:test";
 import { createDurableLogs } from "../src/durable-logs.mjs";
 import { createFleetPolicy, signFleetPolicy } from "../src/fleet-policy.mjs";
 import { originSshArgs } from "../src/private-origin.mjs";
+import { encodeBase64Json, selectWorkOffer, solveWorkOffer } from "../embedded/hashgate-fetch.mjs";
+import { createAdmission } from "../src/admission.mjs";
 import { createHashGateHandler } from "../src/server.mjs";
 
 const payTo = "0x00112233445566778899aabbccddeeff00112233";
@@ -200,4 +202,184 @@ test("private origin sends an admitted request over the configured Unix socket",
   const ssh = originSshArgs({ socket, host: "edge@example.com", port: 3000 });
   assert.deepEqual(ssh.slice(-4), ["-R", socket + ":127.0.0.1:3000", "--", "edge@example.com"]);
   assert.throws(() => originSshArgs({ socket, host: "-oProxyCommand=other", port: 3000 }), /SSH host/);
+});
+
+function protectedEdge(t, options = {}) {
+  const gateway = edge({
+    baseAmount: 4n, mode: "always", enforcement: "enforce", trustProxyHeaders: true,
+    customOriginHandler(_req, res, _url, _body, extra) { res.writeHead(200, extra); res.end("ok"); },
+    ...options,
+  });
+  t.after(() => gateway.close());
+  return gateway;
+}
+
+const ua = { "user-agent": "ExampleBrowser/1" };
+const bad = { ...ua, "payment-signature": "bad" };
+const amount = (r) => Number(JSON.parse(r.body).accepts[0].amount);
+const report = async (g) => JSON.parse((await request(g, "/__hashgate/stats", { admin: true })).body).admission;
+async function solve(response) {
+  const { resource, accepts } = JSON.parse(response.body);
+  const accepted = selectWorkOffer({ x402Version: 2, resource, accepts });
+  const { solution } = await solveWorkOffer(accepted);
+  return { ...ua, "payment-signature": encodeBase64Json({ x402Version: 2, resource, accepted, payload: { solution } }) };
+}
+
+test("local activity decays, stays bounded, and separates API and browser history", () => {
+  const a = createAdmission({ aiPrefixes: [], aiCostUsd: 0 });
+  const tier = (at, n = 0) => a.pressure("example.org", "client", "interactive_app", at, n);
+  assert.equal(tier(0, 8), 0);
+  assert.equal(tier(0, 8), 1);
+  assert.equal(tier(0, 8), 2);
+  assert.equal(a.pressure("example.org", "client", "metered_api", 0), 0);
+  assert.equal(tier(26), 0);
+  assert.equal(tier(28, 96), 4);
+  assert.equal(tier(220), 0);
+  tier(220, 96);
+  for (let i = 0; i < 8192; i++) a.pressure("example.org", String(i), "interactive_app", 220, 1);
+  assert.equal(tier(220), 0);
+});
+
+test("default pricing escalates local failures, respects proxy trust and recovers after quiet time", async (t) => {
+  let now = Date.now();
+  const g = protectedEdge(t, { baseAmount: 1024n, nowFn: () => now });
+  const get = (path, headers = ua) => request(g, path, { headers });
+  assert.equal(amount(await get("/")), 1024);
+  assert.equal(amount(await get("/", { ...ua, "x-asn-type": "datacenter" })), 2048);
+  for (let i = 0; i < 12; i++) {
+    const browser = await get("/", bad);
+    const api = await get("/api/chat", bad);
+    assert.equal(amount(browser), [1024, 2048, 4096][Math.min(i, 2)]);
+    assert.equal(amount(api), 1024 * (i < 1 ? 1 : i < 2 ? 2 : i < 5 ? 4 : i < 11 ? 8 : 16));
+  }
+  assert.equal(amount(await get("/", { ...ua, "x-forwarded-for": "127.0.0.2" })), 1024);
+  assert.equal(amount(await get("/api/other", { ...ua, host: "another.example" })), 1024);
+  now += 200_000;
+  assert.equal(amount(await get("/api/chat")), 1024);
+  const direct = protectedEdge(t, { trustProxyHeaders: false });
+  assert.equal(amount(await request(direct, "/", { headers: { ...ua, "x-asn-type": "datacenter" } })), 4);
+  assert.equal(amount(await request(direct, "/", { headers: { "user-agent": "GPTBot/1.0" } })), 8);
+});
+
+test("a fresh signed pass earns renewal after three uses and never pays for metered AI calls", async (t) => {
+  let now = Date.now();
+  const g = protectedEdge(t, { nowFn: () => now });
+  const paid = await solve(await request(g, "/", { headers: ua }));
+  const pass = (await request(g, "/", { headers: paid })).headers["set-cookie"];
+  assert.match(pass, /HttpOnly; SameSite=Lax; Max-Age=120/);
+  const headers = { ...ua, cookie: pass.split(";")[0] };
+  assert.equal((await request(g, "/v1/chat/completions", { method: "POST", headers })).statusCode, 402);
+  assert.equal((await request(g, "/api/chat", { method: "POST", headers })).statusCode, 402);
+  assert.equal((await request(g, "/v1/chat/completions-extra", { headers })).statusCode, 200);
+  now += 100_000;
+  assert.equal((await request(g, "/", { headers })).headers["set-cookie"], undefined);
+  const renewed = (await request(g, "/", { headers })).headers["set-cookie"];
+  assert.match(renewed, /Max-Age=600/);
+  const claims = (str) => JSON.parse(Buffer.from(str.split("=")[1].split(".")[0], "base64url"));
+  assert.equal(claims(renewed).gid, claims(pass).gid);
+  assert.equal(claims(renewed).gexp, claims(pass).gexp);
+  const elevated = await request(g, "/", { headers: { ...headers, "x-asn-type": "datacenter" } });
+  assert.equal(elevated.headers["set-cookie"], undefined);
+  assert.equal((await report(g)).earnedRenewals, 1);
+  now += 21_000;
+  assert.equal((await request(g, "/", { headers })).statusCode, 402);
+});
+
+test("an elevated source gets a restricted pass and cannot use adaptive free admission", async (t) => {
+  let now = Date.now();
+  const g = protectedEdge(t, { nowFn: () => now, mode: "adaptive" });
+  assert.equal((await request(g, "/", { headers: ua })).statusCode, 200);
+  for (let i = 0; i < 2; i++) await request(g, "/", { headers: bad });
+  const initial = await request(g, "/", { headers: ua });
+  assert.equal(initial.statusCode, 402);
+  const result = await request(g, "/", { headers: await solve(initial) });
+  const pass = result.headers["set-cookie"];
+  assert.match(pass, /Max-Age=60/);
+  now += 50_000;
+  for (let i = 0; i < 3; i++) {
+    const res = await request(g, "/", { headers: { ...ua, cookie: pass.split(";")[0] } });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers["set-cookie"], undefined);
+  }
+});
+
+test("AI estimates are admin-only and exclude first 402s, successful calls, ordinary paths and expired jobs", async (t) => {
+  let now = Date.now();
+  const g = protectedEdge(t, { nowFn: () => now, publicStats: true, aiCostUsd: 0.025, aiPrefixes: ["/predict/"] });
+  const send = (headers = ua) => request(g, "/predict/text", { method: "POST", headers });
+  const paid = await solve(await send());
+  assert.equal((await send(paid)).statusCode, 200);
+  assert.equal((await send(paid)).statusCode, 402);
+  now += 30_000;
+  assert.equal(JSON.parse((await send(paid)).body).error, "invalid_work_stale");
+  await send(bad);
+  await request(g, "/predictive", { method: "POST", headers: bad });
+  await request(g, "/predict", { headers: bad });
+  const a = await report(g);
+  assert.equal(a.verificationFailures, 5);
+  assert.equal(a.replays, 1);
+  assert.equal(a.staleOffers, 1);
+  assert.equal(a.invalidProofs, 3);
+  assert.equal(a.aiDenied, 2);
+  assert.equal(a.estimatedAvoidedUsd, 0.05);
+  assert.equal(JSON.parse((await request(g, "/__hashgate/stats?view=console")).body).admission, undefined);
+  assert.throws(() => edge({ aiCostUsd: -1 }), /AI cost/);
+  assert.throws(() => edge({ aiPrefixes: ["/"] }), /AI route/);
+});
+
+test("AI counters skip synthetic traffic and observe mode and require an explicit cost", async (t) => {
+  const g = protectedEdge(t, { syntheticTrafficToken: "demo", maxReqPerMin: 1 });
+  const post = (headers) => request(g, "/api/ai", { method: "POST", headers });
+  await post({ ...bad, "x-hashgate-synthetic": "demo" });
+  assert.equal((await report(g)).aiDenied, 0);
+  await post(ua);
+  assert.equal((await post(ua)).statusCode, 429);
+  assert.equal((await report(g)).aiDenied, 1);
+  assert.equal((await report(g)).estimatedAvoidedUsd, null);
+  const observe = protectedEdge(t, { enforcement: "observe", aiCostUsd: 1 });
+  await request(observe, "/api/chat", { method: "POST", headers: bad });
+  assert.equal((await report(observe)).aiDenied, 0);
+});
+
+test("metered price increases return a new offer without consuming or double counting the previous proof", async (t) => {
+  const g = protectedEdge(t, { nowFn: () => 1800000000000 });
+  const post = (headers) => request(g, "/api/chat", { method: "POST", headers });
+  const signed = await solve(await post(ua));
+  await post(bad);
+  await post(bad);
+  const step = await post(signed);
+  assert.equal(JSON.parse(step.body).error, "work_step_up");
+  assert.equal(amount(step), 8);
+  assert.equal(g.stats.proofsSettled, 0);
+  assert.equal((await post(await solve(step))).statusCode, 200);
+  const metrics = await report(g);
+  assert.equal(metrics.stepUps, 1);
+  assert.equal(metrics.verificationFailures, 2);
+  assert.equal(metrics.aiDenied, 2);
+});
+
+test("a metered waiter keeps its original signed price while newer offers rise", async (t) => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const g = protectedEdge(t, {
+    nowFn: () => 1800000000000, maxOriginConcurrent: 1, bypassPrefixes: ["/static/"],
+    async customOriginHandler(_req, res, url, _body, extra) {
+      if (url.pathname === "/static/hold") { entered.resolve(); await release.promise; }
+      res.writeHead(200, extra);
+      res.end("ok");
+    },
+  });
+  const signed = await solve(await request(g, "/api/chat", { headers: ua }));
+  const hold = request(g, "/static/hold");
+  await entered.promise;
+  const queued = await request(g, "/api/chat", { headers: signed });
+  assert.equal(queued.statusCode, 503);
+  const cookie = [queued.headers["set-cookie"]].flat()[0].split(";")[0];
+  for (let i = 0; i < 14; i++) await request(g, "/api/chat", { headers: ua });
+  release.resolve();
+  await hold;
+  const retried = await request(g, "/api/chat", { headers: { ...signed, cookie } });
+  assert.equal(retried.statusCode, 200);
+  assert.equal(g.stats.proofsSettled, 1);
+  assert.equal((await report(g)).stepUps, 0);
 });

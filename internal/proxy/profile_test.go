@@ -12,7 +12,7 @@ func TestInteractiveProfile(t *testing.T) {
 		PayTo: "0x00112233445566778899aabbccddeeff00112233"}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	for _, ua := range []string{"Mozilla/5.0", "ExampleClient"} {
+	for ua, want := range map[string]string{"Mozilla/5.0": "64", "ExampleClient": "64", "GPTBot/1.0": "128"} {
 		r := httptest.NewRequest(http.MethodGet, "/docs", nil)
 		r.Header.Set("User-Agent", ua)
 		r.Header.Set("Accept", "application/json")
@@ -22,8 +22,8 @@ func TestInteractiveProfile(t *testing.T) {
 			t.Fatalf("expected private challenge, got %d %v", res.Code, res.Header())
 		}
 		var c paymentRequired
-		if err := json.Unmarshal(res.Body.Bytes(), &c); err != nil || len(c.Accepts) == 0 || c.Accepts[0].Amount != "64" {
-			t.Fatalf("expected a fixed interactive price, got %+v, %v", c.Accepts, err)
+		if err := json.Unmarshal(res.Body.Bytes(), &c); err != nil || len(c.Accepts) == 0 || c.Accepts[0].Amount != want {
+			t.Fatalf("expected %s for %s, got %+v, %v", want, ua, c.Accepts, err)
 		}
 	}
 	r := httptest.NewRequest(http.MethodGet, "/docs", nil)

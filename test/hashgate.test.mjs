@@ -207,7 +207,7 @@ test("HashGate E2E in Chromium: spendable Cyprus-1 keygen, <24KB 402 page, <hash
   });
   assert.equal(bot402.status, 402);
   const botOffer = (await bot402.json()).accepts[0];
-  assert.equal(Number(botOffer.amount), 128, "the interactive price is independent of user agent");
+  assert.equal(Number(botOffer.amount), 256, "an automated user agent adds one browser tier");
 
   // 5. Post-Gate WAF: unpaid SQLi hits 402 first; authenticated SQLi, UNION/**/SELECT, and double-encoding hit 403
   const unpaidSqli = await fetch(`${cf.url}/?id=1'%20OR%20'1'='1`, { headers: { accept: "application/json" } });
@@ -649,7 +649,7 @@ test("HashGate v1: subnet anti-steering (zero phone lockout), EIP-1559 Express s
   assert.equal(noWasmStep2.status, 302);
   assert.match(noWasmStep2.headers.get("set-cookie") ?? "", /^x402_access=/);
 
-  // 4. Subnet anti-steering: 150 unpaid metered API arrivals from 203.0.113.9 cap at <= 4x (256 H) while phone on 198.51.100.2 stays at 1x (64 H)!
+  // 4. Subnet anti-steering: Repeated metered calls reach the API ceiling while a separate browser stays at base.
   let scraperStdAmt = 0;
   for (let i = 0; i < 150; i++) {
     const r = await fetch(`${cf.url}/api/search`, {
@@ -657,7 +657,7 @@ test("HashGate v1: subnet anti-steering (zero phone lockout), EIP-1559 Express s
     });
     if (i === 149) scraperStdAmt = Number((await r.json()).accepts[0].amount);
   }
-  assert.equal(scraperStdAmt, 64 * 4, "noisy scraper /24 caps at 4x ceiling");
+  assert.equal(scraperStdAmt, 64 * 16, "sustained API activity caps at 16x base");
 
   const phone402 = await (
     await fetch(`${cf.url}/`, {

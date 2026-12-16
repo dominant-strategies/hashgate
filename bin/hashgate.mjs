@@ -38,8 +38,10 @@ const { values, positionals } = parseArgs({
     "admin-token": { type: "string", default: process.env.HASHGATE_ADMIN_TOKEN ?? "" },
     stratum: { type: "string", default: "" },
     mode: { type: "string", default: "always" },
-    enforcement: { type: "string", default: "enforce" },
+    enforcement: { type: "string", default: process.env.HASHGATE_ENFORCEMENT ?? "enforce" },
     "base-amount": { type: "string", default: "1024" },
+    "ai-prefixes": { type: "string" },
+    "ai-cost-usd": { type: "string" },
     "max-concurrent": { type: "string", default: "256" },
     "trust-proxy-headers": { type: "boolean", default: false },
     "allow-origin": { type: "string", default: "" },
@@ -82,6 +84,8 @@ Options:
   --mode <mode>         Gate policy: always | adaptive (default: always)
   --enforcement <mode>  enforce | observe (default: enforce)
   --base-amount <n>     Standard browser work amount in hashes (default: 1024)
+  --ai-prefixes <paths> Comma-separated metered AI routes (exact or child paths)
+  --ai-cost-usd <usd>   Assumed cost per denied AI POST for estimates (off by default)
   --location <loc>      Pin node on console globe: "lat,lon[,label]" (e.g. "50.11,8.68,Frankfurt")
   --stratum <host:port> Live Quai StratumX TCP endpoint for share submission
   --trust-proxy-headers Trust X-Forwarded-For / CF-IPCountry / X-JA4-Fingerprint from upstream proxy
@@ -197,6 +201,8 @@ for (let attempt = 0; attempt < (hasExplicitPort ? 1 : 10); attempt++) {
       mode: values.mode,
       enforcement: values.enforcement,
       baseAmount: BigInt(values["base-amount"]),
+      aiPrefixes: values["ai-prefixes"]?.split(",").map((p) => p.trim()).filter(Boolean),
+      aiCostUsd: values["ai-cost-usd"] === undefined ? undefined : Number(values["ai-cost-usd"]),
       maxOriginConcurrent: Number(values["max-concurrent"]),
       trustProxyHeaders: Boolean(values["trust-proxy-headers"]),
       location,

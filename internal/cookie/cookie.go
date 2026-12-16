@@ -69,8 +69,8 @@ func NewManager(secret []byte, ttl time.Duration, maxReqPerMin int) *Manager {
 	}
 }
 
-// ClientPrefix extracts a /24 IPv4 or /56 IPv6 prefix for rate and session binding.
-func ClientPrefix(r *http.Request, trustProxyHeaders bool) string {
+// ClientIP uses the same trust boundary for reputation and prefix budgets.
+func ClientIP(r *http.Request, trustProxyHeaders bool) string {
 	raw := r.RemoteAddr
 	if trustProxyHeaders {
 		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
@@ -82,6 +82,15 @@ func ClientPrefix(r *http.Request, trustProxyHeaders bool) string {
 		host = raw
 	}
 	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil {
+		return "local"
+	}
+	return ip.String()
+}
+
+// ClientPrefix extracts a /24 IPv4 or /56 IPv6 prefix for rate and session binding.
+func ClientPrefix(r *http.Request, trustProxyHeaders bool) string {
+	ip := net.ParseIP(ClientIP(r, trustProxyHeaders))
 	if ip == nil {
 		return "local"
 	}
@@ -166,7 +175,15 @@ func (m *Manager) encodeCookie(r *http.Request, claims Claims, nowUnix int64) *h
 
 // IssueGrant mints the initial x402_access session cookie bound to one settled proof fingerprint.
 func (m *Manager) IssueGrant(r *http.Request, tier int, proofFingerprint string) *http.Cookie {
+	return m.IssueShortGrant(r, tier, proofFingerprint, false)
+}
+
+func (m *Manager) IssueShortGrant(r *http.Request, tier int, proofFingerprint string, limited bool) *http.Cookie {
 	now := time.Now()
+	ceiling := m.MaxGrantLifetime
+	if limited {
+		ceiling = min(ceiling, time.Minute)
+	}
 	fpTag := proofFingerprint
 	if len(fpTag) > 18 {
 		fpTag = fpTag[:18]
@@ -175,8 +192,8 @@ func (m *Manager) IssueGrant(r *http.Request, tier int, proofFingerprint string)
 	claims := Claims{
 		Aud:      aud,
 		Iat:      now.Unix(),
-		Exp:      now.Add(m.TTL).Unix(),
-		GrantExp: now.Add(m.MaxGrantLifetime).Unix(),
+		Exp:      now.Add(min(m.TTL, ceiling, 2*time.Minute)).Unix(),
+		GrantExp: now.Add(ceiling).Unix(),
 		GrantID:  m.deriveGrantID(aud, proofFingerprint),
 		Seq:      0,
 		PowFP:    fpTag,
@@ -260,7 +277,7 @@ func (m *Manager) Validate(r *http.Request) (valid bool, shouldRefresh bool, ove
 
 	lifetime := claims.Exp - claims.Iat
 	remaining := claims.Exp - now
-	canExtend := claims.GrantExp == 0 || claims.Exp < claims.GrantExp
+	canExtend := b.totalCount >= 3 && claims.Exp < claims.GrantExp
 	return true, canExtend && lifetime > 0 && remaining <= lifetime/5, false, claims
 }
 

@@ -182,7 +182,9 @@ PAGES.home = {
     const bannerSlot = h("div");
     const pillText = h("span", { text: "Connecting to your node…" });
     const heroTitle = h("h1", { text: greeting() });
-    const heroSub = h("p", { class: "hero-sub", text: " " });
+    const summary = h("span");
+    const admissionLink = h("a", { href: "#/overview", text: "Review proof verification and AI costs", hidden: true, style: { display: "block", marginTop: "6px" } });
+    const heroSub = h("p", { class: "hero-sub" }, summary, admissionLink);
     const hostsList = h("div", { class: "list" });
     const hostsCount = h("span", { class: "count-badge", text: "0" });
     const routesList = h("div", { class: "list" });
@@ -265,7 +267,8 @@ PAGES.home = {
         if (S.status === "auth") pillText.textContent = "Sign in to manage this node";
         else if (c) pillText.textContent = `Protecting ${c.node.listen} · HashGate ${c.version}`;
         heroTitle.textContent = greeting();
-        heroSub.textContent = homeSummary();
+        summary.textContent = homeSummary();
+        admissionLink.hidden = !S.data?.admission;
         // banners: show the most relevant one
         const bs = [];
         if (c?.gate.enforcement === "observe") {
@@ -396,6 +399,47 @@ PAGES.overview = {
     const sec = h("div");
     const nodeBox = h("div");
     const legacy = h("div");
+    const decisions = h("div", { class: "grid g2 mt" });
+    function updateAdmission() {
+      const a = S.data?.admission;
+      if (!changed(decisions, a ?? null)) return;
+      decisions.hidden = !a;
+      if (!a) return decisions.replaceChildren();
+      const usd = (v) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
+      fill(decisions,
+        card({
+          title: "Proof verification",
+          sub: "Protected routes since startup",
+          body: kvGrid([
+            ["Failed verifications", fmtInt(a.verificationFailures)],
+            ["Invalid submissions", fmtInt(a.invalidProofs)],
+            ["Stale or unmatched offers", fmtInt(a.staleOffers)],
+            ["Replays", fmtInt(a.replays)],
+            ["API proofs repriced before settlement", fmtInt(a.stepUps)],
+            ["Higher work offers", `${fmtInt(a.browserEscalations)} browser · ${fmtInt(a.apiEscalations)} API`],
+            ["Browser passes", `${fmtInt(a.shortPasses)} issued · ${fmtInt(a.earnedRenewals)} renewed`],
+          ]),
+        }),
+        card({
+          title: "AI request costs",
+          sub: "Enforced POST requests since startup",
+          body: [
+            kvGrid([
+              ["Denied attempts", fmtInt(a.aiDenied)],
+              ["Assumed cost per call", a.aiCostUsd == null ? "Unset" : usd(a.aiCostUsd)],
+              ["Estimated cost avoided", a.estimatedAvoidedUsd == null ? "—" : usd(a.estimatedAvoidedUsd)],
+            ]),
+            h("p", { class: "small muted", text: a.aiCostUsd == null
+              ? "Set HASHGATE_AI_COST_USD to your average cost per call to enable estimates."
+              : "Assumes one billable call per denied attempt. Retries can inflate this estimate." }),
+            h("p", { class: "small muted", text: "Counts rejected proofs and rate limits. Excludes initial challenges, expired offers, queue waits and synthetic traffic." }),
+            h("details", { open: decisions.querySelector("details")?.open || null },
+              h("summary", { class: "small", text: `Metered AI paths (${a.aiPrefixes.length})` }),
+              h("div", { class: "small mono", style: { overflowWrap: "anywhere" }, text: a.aiPrefixes.join(", ") || "None configured" })),
+          ],
+        }),
+      );
+    }
     const legend = h(
       "div",
       { class: "legend-pill" },
@@ -421,6 +465,7 @@ PAGES.overview = {
           card({ title: "Top source countries", dashed: true, actions: h("a", { class: "icon-btn", href: "#/analytics?tab=geo", title: "All countries", "aria-label": "All countries" }, icon("stack")), body: countries }),
         ),
       ),
+      decisions,
       card({
         title: "Traffic",
         sub: subEl,
@@ -485,6 +530,7 @@ PAGES.overview = {
     }
     return {
       update() {
+        updateAdmission();
         if (S.data && !C()) {
           // legacy runtime: basic counters only
           statusGate(legacy);

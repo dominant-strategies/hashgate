@@ -270,7 +270,9 @@ test("Console UI & Demo Origin E2E in Chromium: #token sign-in, Home summary, Ov
   assert.equal(await page.locator('.topbar a[href="/"]').count(), 1, "topbar has quick link to protected site");
 
   // 2. Navigate to Overview: dotted globe renders pixels and traffic bars populate
-  await page.click('a.nav-item[href="#/overview"]');
+  await page.locator('.hero-sub a[href="#/overview"]').click();
+  await page.getByRole("heading", { name: "Proof verification" }).waitFor();
+  await page.getByRole("heading", { name: "AI request costs" }).waitFor();
   await page.waitForFunction(() => {
     const c = document.querySelector(".globe-wrap canvas");
     if (!c || !c.width) return false;

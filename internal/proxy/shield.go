@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,8 @@ type Config struct {
 	AppSessionSecret       []byte
 	InteractiveAPIPrefixes []string
 	MeteredAPIPrefixes     []string
+	AIPrefixes             []string
+	AICostUSD              float64
 	ExpressOnlyAPI         bool
 	StratumAddr            string
 	Profile                string
@@ -84,6 +87,7 @@ type ShieldHandler struct {
 	fastLaneSecret   []byte
 	upstream         http.Handler
 	adaptive         *adaptive.Controller
+	admission        admission
 	cookies          *cookie.Manager
 	replay           replay.Store
 	issuer           *issuer.Issuer
@@ -148,6 +152,14 @@ func NewShieldHandler(cfg Config, upstream http.Handler) *ShieldHandler {
 	if len(cfg.MeteredAPIPrefixes) == 0 {
 		cfg.MeteredAPIPrefixes = []string{"/api/"}
 	}
+	if cfg.AIPrefixes == nil {
+		cfg.AIPrefixes = strings.Split(DefaultAIPrefixes, ",")
+	}
+	paths, err := ParseAIPrefixes(strings.Join(cfg.AIPrefixes, ","), cfg.AICostUSD)
+	if err != nil {
+		panic(err)
+	}
+	cfg.AIPrefixes = paths
 	if cfg.MaxBodyBytes <= 0 {
 		cfg.MaxBodyBytes = 10 << 20
 	}
@@ -220,6 +232,7 @@ func NewShieldHandler(cfg Config, upstream http.Handler) *ShieldHandler {
 		fastLaneSecret:   fastSecret,
 		upstream:         upstream,
 		adaptive:         ctrl,
+		admission:        admission{pressure: adaptive.NewPressure()},
 		cookies:          cookie.NewManager(nil, cfg.SessionTTL, 240),
 		replay:           replay.NewMemoryStore(),
 		issuer:           iss,
@@ -442,6 +455,9 @@ func (s *ShieldHandler) classifyRoute(cleanPath string) string {
 			return "interactive_app"
 		}
 	}
+	if s.isAI(cleanPath) {
+		return "metered_api"
+	}
 	for _, p := range s.cfg.MeteredAPIPrefixes {
 		if strings.HasPrefix(cleanPath, p) || strings.Contains(cleanPath, p) {
 			return "metered_api"
@@ -454,7 +470,7 @@ func (s *ShieldHandler) buildChallenge(r *http.Request, now time.Time, routeKey,
 	epoch := s.adaptive.CurrentEpoch(now)
 	expTier := s.adaptive.CurrentExpressTier(now)
 	if routeClass != "metered_api" {
-		stdTier = 0
+		stdTier = min(2, stdTier)
 	}
 	stdAmt := s.adaptive.StandardAmountForTier(stdTier)
 	expWorkAmt := s.adaptive.ExpressAmountForTier(s.issuer.LiveStratumAmount(), expTier)
@@ -528,7 +544,8 @@ func (s *ShieldHandler) buildChallenge(r *http.Request, now time.Time, routeKey,
 func (s *ShieldHandler) serveHold(w http.ResponseWriter, r *http.Request, now time.Time, routeClass string) {
 	pos := s.waitRoom.IssueOrRefreshTicket(w, r, now)
 	routeKey := strings.ToLower(r.Host) + ":" + r.URL.Path
-	ch := s.buildChallenge(r, now, routeKey, routeClass, 0, "waiting_room_express_bypass_available")
+	tier := s.history(r, routeClass, now, 0) + requestTier(routeClass, s.bots.Assess(r), 0)
+	ch := s.buildChallenge(r, now, routeKey, routeClass, tier, "waiting_room_express_bypass_available")
 	rawJSON, _ := json.Marshal(ch)
 	s.logEvent(r.Method, r.URL.Path, "waiting_room", "origin_at_capacity")
 	waitingroom.ServeHoldPage(w, r, pos, s.waitRoom.Active(), s.waitRoom.StandardSlotLimit, s.waitRoom.MaxConcurrent, s.waitRoom.ExpressBypassAvailable(), encodeB64JSON(ch), string(rawJSON))
@@ -694,7 +711,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.issue402(w, r, now, routeKey, "interactive_app", 0, "invalid_work_payload")
 			return
 		}
-		fp, _, ok := s.settleParsedSignature(w, r, parsed, now, routeKey, "interactive_app")
+		fp, _, ok := s.settleParsedSignature(w, r, parsed, now, routeKey, "interactive_app", 0, false)
 		if !ok {
 			return
 		}
@@ -826,6 +843,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if authOK {
 			resp["bypassPrefixes"] = byp
 			resp["recentEvents"] = evs
+			resp["admission"] = s.admissionReport()
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -854,6 +872,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	overRate, _, rateBump := s.cookies.CheckPrefixRate(r, s.cfg.TrustProxyHeaders, now.Unix())
 	routeKey := strings.ToLower(r.Host) + ":" + cleanPath
+	initialTier := requestTier(routeClass, botRisk, rateBump)
 
 	if r.Header.Get("Early-Data") == "1" && (r.Header.Get("Payment-Signature") != "" || (r.Method != http.MethodGet && r.Method != http.MethodHead)) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -866,7 +885,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if sig := r.Header.Get("Payment-Signature"); sig != "" {
 		parsed, candLane, okEnv := peekPaymentSignature(sig)
 		if !okEnv {
-			s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_payload")
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_payload")
 			return
 		}
 		lease := s.waitRoom.AcquireAtomically(r, candLane, now)
@@ -879,11 +898,11 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if routeClass == "interactive_app" {
-				fp, _, okSettle := s.settleParsedSignature(w, r, parsed, now, routeKey, routeClass)
+				fp, _, okSettle := s.settleParsedSignature(w, r, parsed, now, routeKey, routeClass, initialTier, lease.ClearQueueCookie)
 				if !okSettle {
 					return
 				}
-				http.SetCookie(w, s.cookies.IssueGrant(r, 0, fp))
+				http.SetCookie(w, s.issuePass(r, now, 0, fp))
 			}
 			s.serveHold(w, r, now, routeClass)
 			return
@@ -895,7 +914,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				lease.Release()
 			}
 		}()
-		fp, lane, ok := s.settleParsedSignature(w, r, parsed, now, routeKey, routeClass)
+		fp, lane, ok := s.settleParsedSignature(w, r, parsed, now, routeKey, routeClass, initialTier, lease.ClearQueueCookie)
 		if !ok {
 			return
 		}
@@ -904,7 +923,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if lane == "express" {
 				tier = 1
 			}
-			http.SetCookie(w, s.cookies.IssueGrant(r, tier, fp))
+			http.SetCookie(w, s.issuePass(r, now, tier, fp))
 		}
 		tag := fp
 		if len(tag) > 14 {
@@ -928,9 +947,10 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		valid, refresh, overQuota, prevClaims := s.cookies.Validate(r)
 		if valid {
 			s.cookiePasses.Add(1)
-			if refresh {
+			if refresh && initialTier == 0 && s.history(r, routeClass, now, 0) == 0 {
 				if renewed, ok := s.cookies.Renew(r, prevClaims); ok {
 					http.SetCookie(w, renewed)
+					s.admission.earnedRenewals.Add(1)
 				}
 			}
 			surgeAt := s.waitRoom.SurgeStartedAt()
@@ -947,6 +967,7 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if overRate {
+		s.countDenied(r, routeClass)
 		s.rateLimited.Add(1)
 		s.logEvent(r.Method, cleanPath, "rate_limit_429", "prefix_budget_exceeded")
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -976,14 +997,14 @@ func (s *ShieldHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "grant_quota_exceeded"})
 		return
 	}
-	if s.adaptive.ObserveStandardIngress(now) && routeClass == "interactive_app" {
+	if s.adaptive.ObserveStandardIngress(now) && routeClass == "interactive_app" && initialTier == 0 && s.history(r, routeClass, now, 0) == 0 {
 		s.proxyWithLease(w, r, routeClass, "standard", nil)
 		return
 	}
-	s.issue402(w, r, now, routeKey, routeClass, rateBump+botRisk.TierOffset, "")
+	s.issue402(w, r, now, routeKey, routeClass, initialTier, "")
 }
 
-func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Request, payload paymentPayload, now time.Time, routeKey, routeClass string) (string, string, bool) {
+func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Request, payload paymentPayload, now time.Time, routeKey, routeClass string, initialTier int, queued bool) (string, string, bool) {
 	acc := payload.Accepted
 
 	// Local-HMAC Simulated Channel Voucher Settlement
@@ -994,7 +1015,7 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 		if !validNet || !validAsset || !strings.EqualFold(acc.PayTo, s.cfg.PayTo) ||
 			acc.Extra.AuthorizedPopID != s.cfg.OwnerID ||
 			!apishield.VerifyFastLaneVoucher(s.fastLaneSecret, s.cfg.OwnerID, s.cfg.PayTo, v.ChannelID, v.CumAmount, v.Signature) {
-			s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_channel_voucher")
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_channel_voucher")
 			return "", "", false
 		}
 		activeExpTier := s.adaptive.CurrentExpressTier(now)
@@ -1002,7 +1023,7 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 		offeredPrice, ok1 := new(big.Int).SetString(acc.Amount, 10)
 		nextCum, ok2 := new(big.Int).SetString(v.CumAmount, 10)
 		if !ok1 || !ok2 || offeredPrice.Cmp(requiredPrice) < 0 || nextCum.Sign() <= 0 {
-			s.issue402(w, r, now, routeKey, routeClass, 0, "insufficient_channel_increment")
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "insufficient_channel_increment")
 			return "", "", false
 		}
 		txID := "channel:" + v.ChannelID + ":" + nextCum.String()
@@ -1014,13 +1035,13 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 		delta := new(big.Int).Sub(nextCum, prevCum)
 		if delta.Cmp(requiredPrice) < 0 {
 			s.mu.Unlock()
-			s.issue402(w, r, now, routeKey, routeClass, 0, "insufficient_channel_increment")
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "insufficient_channel_increment")
 			return "", "", false
 		}
 		if s.replay.Consume(txID, routeKey, now.Add(time.Hour)) != replay.Consumed {
 			s.mu.Unlock()
 			s.replaysBlocked.Add(1)
-			s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_channel_replayed")
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_channel_replayed")
 			return "", "", false
 		}
 		s.channelReserved[v.ChannelID] = new(big.Int).Set(nextCum)
@@ -1053,7 +1074,7 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 		lane = "express"
 	}
 	if acc.Extra.Job == nil || !strings.HasPrefix(acc.Extra.Job.ID, s.cfg.OwnerID+":") {
-		s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_stale")
+		s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_stale")
 		return "", "", false
 	}
 	storeGen, validOffer := s.adaptive.VerifyOfferToken(acc.Extra.OfferToken, adaptive.OfferFields{
@@ -1069,15 +1090,23 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 	if !validOffer || acc.Scheme != "work" || acc.Asset != "hash" || acc.Network != s.cfg.Network ||
 		!strings.EqualFold(acc.PayTo, s.cfg.PayTo) || acc.Extra.Name != "x402-work" ||
 		acc.Extra.Version != "1" || acc.Extra.Profile != s.cfg.Profile {
-		s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_stale")
+		s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_stale")
 		return "", "", false
 	}
 	jobSnap, ok := s.issuer.LookupJob(acc.Extra.Job.ID, now)
 	if !ok {
-		s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_stale")
+		s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_stale")
 		return "", "", false
 	}
 
+	if lane == "standard" && routeClass == "metered_api" && !queued {
+		offered, err := strconv.ParseUint(acc.Amount, 10, 64)
+		floor, _ := strconv.ParseUint(s.adaptive.StandardAmountForTier(s.history(r, routeClass, now, 0)), 10, 64)
+		if err != nil || offered < floor {
+			s.issue402(w, r, now, routeKey, routeClass, initialTier, "work_step_up")
+			return "", "", false
+		}
+	}
 	select {
 	case s.verifySem <- struct{}{}:
 	default:
@@ -1090,7 +1119,7 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 	score, fp, err := verifier.Verify(s.cfg.Profile, s.cfg.Network, acc.Amount, jobSnap.Work, payload.Payload.Solution)
 	<-s.verifySem
 	if err != nil {
-		s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_target")
+		s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_target")
 		return "", "", false
 	}
 
@@ -1098,10 +1127,13 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 	consumeStatus := s.replay.Consume(fp, binding, time.Unix(jobSnap.ExpiresAt+30, 0))
 	if consumeStatus != replay.Consumed {
 		s.replaysBlocked.Add(1)
-		s.issue402(w, r, now, routeKey, routeClass, 0, "invalid_work_"+string(consumeStatus))
+		s.issue402(w, r, now, routeKey, routeClass, initialTier, "invalid_work_"+string(consumeStatus))
 		return "", "", false
 	}
 
+	if lane == "standard" && routeClass == "metered_api" {
+		s.history(r, routeClass, now, 1)
+	}
 	shareSubmitted := false
 	if jobSnap.NativeJobID != "" && s.issuer.MeetsUpstreamTarget(score, s.cfg.ExpressBaseAmount) {
 		shareSubmitted = s.issuer.SubmitShareAsync(issuer.ShareSubmission{
@@ -1138,8 +1170,20 @@ func (s *ShieldHandler) settleParsedSignature(w http.ResponseWriter, r *http.Req
 
 func (s *ShieldHandler) issue402(w http.ResponseWriter, r *http.Request, now time.Time, routeKey, routeClass string, stdTier int, errReason string) {
 	s.challengesIssued.Add(1)
+	stdTier = s.offerTier(r, now, routeClass, errReason, stdTier)
 	reqObj := s.buildChallenge(r, now, routeKey, routeClass, stdTier, errReason)
-	s.logEvent(r.Method, r.URL.Path, "challenge_402", "offers="+string(rune('0'+len(reqObj.Accepts))))
+	if stdTier > 0 && len(reqObj.Accepts) > 0 && reqObj.Accepts[0].Extra.Lane == "standard" {
+		if routeClass == "metered_api" {
+			s.admission.apiEscalations.Add(1)
+		} else {
+			s.admission.browserEscalations.Add(1)
+		}
+	}
+	action := "challenge_402"
+	if errReason != "" && errReason != "work_step_up" {
+		action = "proof_rejected"
+	}
+	s.logEvent(r.Method, r.URL.Path, action, errReason+" tier="+strconv.Itoa(stdTier))
 
 	w.Header().Set("Payment-Required", encodeB64JSON(reqObj))
 	w.Header().Set("Cache-Control", "private, no-store")
