@@ -13,7 +13,7 @@ import { createFleetPolicy, signFleetPolicy } from "../src/fleet-policy.mjs";
 import { originSshArgs } from "../src/private-origin.mjs";
 import { encodeBase64Json, selectWorkOffer, solveWorkOffer } from "../embedded/hashgate-fetch.mjs";
 import { createAdmission } from "../src/admission.mjs";
-import { createHashGateHandler } from "../src/server.mjs";
+import { createHashGateHandler, inspectWaf } from "../src/server.mjs";
 
 const payTo = "0x00112233445566778899aabbccddeeff00112233";
 const adminToken = "test-operations-admin-token";
@@ -382,4 +382,30 @@ test("a metered waiter keeps its original signed price while newer offers rise",
   assert.equal(retried.statusCode, 200);
   assert.equal(g.stats.proofsSettled, 1);
   assert.equal((await report(g)).stepUps, 0);
+});
+
+test("request filter forwards ordinary text and still blocks attack patterns", () => {
+  const forwarded = [
+    "Thanks for the help!\n-- \nSam",
+    "Intro\n\n---\n\nNext section",
+    "Run npm test -- --watch to keep it open",
+    "window.onload = function () { start(); };",
+    "img.onerror = () => retry(img);",
+  ];
+  for (const body of forwarded) assert.equal(inspectWaf("/comment", "", body).blocked, false, body);
+
+  const blocked = [
+    ["admin'-- ", "OWASP-942100-SQLI"],
+    ["1 -- ", "OWASP-942100-SQLI"],
+    ["1) -- x", "OWASP-942100-SQLI"],
+    ["1' OR '1'='1", "OWASP-942100-SQLI"],
+    ["<img src=x onerror=alert(1)>", "OWASP-941100-XSS"],
+    ["<svg/onload=alert(1)>", "OWASP-941100-XSS"],
+    ['" onerror="alert(1)', "OWASP-941100-XSS"],
+    ["x onload=alert(1)", "OWASP-941100-XSS"],
+  ];
+  for (const [value, ruleId] of blocked) {
+    assert.equal(inspectWaf(`/search?q=${encodeURIComponent(value)}`, "").ruleId, ruleId, value);
+    assert.equal(inspectWaf("/comment", "", value).ruleId, ruleId, value);
+  }
 });
