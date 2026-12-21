@@ -32,8 +32,8 @@ func NewEngine(enabled bool) *Engine {
 		Enabled:    enabled,
 		BlockedIPs: make(map[string]bool),
 		rules: []Rule{
-			{ID: "OWASP-942100-SQLI", Pattern: regexp.MustCompile(`(?i)(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|--\s|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))`)},
-			{ID: "OWASP-941100-XSS", Pattern: regexp.MustCompile(`(?i)(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)`)},
+			{ID: "OWASP-942100-SQLI", Pattern: regexp.MustCompile(`(?i)(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|['")\d]\s*--(?:\s|$)|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))`)},
+			{ID: "OWASP-941100-XSS", Pattern: regexp.MustCompile(`(?i)(<\s*script\b|javascript\s*:|(?:^|[\s'"/])on(?:error|load)\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)`)},
 			{ID: "OWASP-930100-LFI", Pattern: regexp.MustCompile(`(?i)(\.\./\.\./|/etc/passwd\b|/proc/self/environ\b|\.\.\\\.\.\\)`)},
 			{ID: "OWASP-932100-RCE", Pattern: regexp.MustCompile(`(?i)(;\s*(cat|curl|wget|bash|sh|nc)\s|\$\(\s*(whoami|id|uname)\b)`)},
 			{ID: "OWASP-934100-SSRF", Pattern: regexp.MustCompile(`(?i)(169\.254\.169\.254|metadata\.google\.internal)`)},

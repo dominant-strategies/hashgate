@@ -222,8 +222,8 @@ export function verifyWorkProof(profile, network, amountStr, work, sol) {
 }
 
 export const WAF_RULES = [
-  { id: "OWASP-942100-SQLI", category: "SQL injection", description: "UNION SELECT, tautologies, stacked DROP TABLE and time-based SLEEP() probes", re: /(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|--\s|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))/i },
-  { id: "OWASP-941100-XSS", category: "Cross-site scripting", description: "<script> tags, javascript: URLs and inline on* event handlers", re: /(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)/i },
+  { id: "OWASP-942100-SQLI", category: "SQL injection", description: "UNION SELECT, tautologies, stacked DROP TABLE and time-based SLEEP() probes", re: /(\bunion\s+(?:all\s+)?select\b|\bor\s+['"]?1['"]?\s*=\s*['"]?1|['")\d]\s*--(?:\s|$)|;\s*drop\s+table\b|\bsleep\s*\(\s*\d+\s*\))/i },
+  { id: "OWASP-941100-XSS", category: "Cross-site scripting", description: "<script> tags, javascript: URLs and inline on* event handlers", re: /(<\s*script\b|javascript\s*:|(?:^|[\s'"/])on(?:error|load)\s*=|<\s*(?:svg|img|iframe)\b[^>]*\bon\w+\s*=)/i },
   { id: "OWASP-930100-LFI", category: "Path traversal / LFI", description: "../../ traversal, /etc/passwd and /proc/self/environ reads", re: /(\.\.\/\.\.\/|\/etc\/passwd\b|\/proc\/self\/environ\b|\.\.\\\.\.\\)/i },
   { id: "OWASP-932100-RCE", category: "Command injection", description: "Shell chaining into cat/curl/wget/bash/nc and $(whoami)-style substitution", re: /(;\s*(cat|curl|wget|bash|sh|nc)\s|\$\(\s*(whoami|id|uname)\b)/i },
   { id: "OWASP-934100-SSRF", category: "SSRF", description: "Cloud metadata endpoints (169.254.169.254, metadata.google.internal)", re: /(169\.254\.169\.254|metadata\.google\.internal)/i },
