@@ -13,7 +13,7 @@ files = {name: plugin / name for name in (
 files.update({
     "assets/solver.wasm": root / "embedded/solver.wasm",
     "source/compile-wasm.mjs": root / "scripts/compile-wasm.mjs",
-    "source/NOTICE": root / "LICENSE",
+    "source/NOTICE": root / "NOTICE",
     "source/Apache-2.0.txt": root / "wordpress/Apache-2.0.txt",
 })
 with ZipFile(output, "w") as archive:
